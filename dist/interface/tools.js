@@ -1,3 +1,4 @@
+import { UI_PREF_VALUES } from '../types.js';
 import { DEFAULT_BUDGETS, EvidenceFirewall } from '../firewall/index.js';
 import { ArchiveStore } from '../observability/index.js';
 import { DEFAULT_COLLECT_WAIT_SECONDS, SessionManager } from '../session/index.js';
@@ -149,6 +150,7 @@ export const PASSBOX_MCP_TOOLS = [
     {
         name: 'passbox_steer',
         title: 'Passbox Steer',
+        _meta: { ui: { visibility: ['model', 'app'] } },
         description: '引导现有任务：默认续接原 Codex 线程（CLI 运行中则按 FIFO 排队）；reset_context=true 时停止旧运行并在保留代码与历史修订的前提下开启干净的新线程。' +
             'Steer an existing Passbox task by resuming its native Codex thread (default) or starting a ' +
             'clean Codex session over the current workspace (reset_context=true) while preserving code and archived revisions.',
@@ -260,6 +262,28 @@ export const PASSBOX_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: 'passbox_ui_snapshot',
+        description: 'Read the bounded Mission Control fleet, selected run and display preferences.',
+        _meta: { ui: { visibility: ['app'] } },
+        inputSchema: {
+            type: 'object', additionalProperties: false,
+            properties: {
+                task_id: { type: 'string' }, run_id: { type: 'string' },
+                include_detail: { type: 'boolean' }, include_board: { type: 'boolean' },
+                limit: { type: 'integer', minimum: 1, maximum: 50 },
+            },
+        },
+    },
+    {
+        name: 'passbox_ui_prefs',
+        description: 'Read display preferences or atomically update the supplied fields.',
+        _meta: { ui: { visibility: ['app'] } },
+        inputSchema: {
+            type: 'object', additionalProperties: false,
+            properties: Object.fromEntries(Object.entries(UI_PREF_VALUES).map(([key, values]) => [key, { type: 'string', enum: values }])),
+        },
+    },
 ];
 export class PassboxToolDispatcher {
     archive;
@@ -340,10 +364,16 @@ export class PassboxToolDispatcher {
                     const text = this.firewall.formatControlResponse(res, 4096);
                     return { content: [{ type: 'text', text }] };
                 }
+                case 'passbox_ui_prefs': {
+                    const prefs = this.archive.updateUiPrefs(rawArgs);
+                    return { content: [], structuredContent: { prefs } };
+                }
+                case 'passbox_ui_snapshot':
                 case 'passbox_status': {
+                    const uiSnapshot = toolName === 'passbox_ui_snapshot';
                     const includeBoard = Boolean(rawArgs.include_board);
-                    const includeDetail = rawArgs.include_detail === true;
-                    if (taskIdHint && !includeBoard && !includeDetail) {
+                    const includeDetail = rawArgs.include_detail === true || (uiSnapshot && rawArgs.include_detail !== false);
+                    if (!uiSnapshot && taskIdHint && !includeBoard && !includeDetail) {
                         const { task, activeRun } = await this.sessionManager.getAndReconcileTask(taskIdHint);
                         const text = this.firewall.formatStatusResponse(task, activeRun);
                         return { content: [{ type: 'text', text }] };
@@ -353,7 +383,12 @@ export class PassboxToolDispatcher {
                         focusTaskId: taskIdHint ?? undefined,
                         includeDetail,
                         runId: typeof rawArgs.run_id === 'string' ? rawArgs.run_id : undefined,
+                        limit: uiSnapshot && typeof rawArgs.limit === 'number' ? rawArgs.limit : undefined,
                     });
+                    if (uiSnapshot) {
+                        board.prefs = this.archive.readUiPrefs();
+                        return { content: [], structuredContent: this.firewall.boundBoardStructuredContent(board) };
+                    }
                     let text;
                     if (taskIdHint) {
                         const { task, activeRun } = await this.sessionManager.getAndReconcileTask(taskIdHint);

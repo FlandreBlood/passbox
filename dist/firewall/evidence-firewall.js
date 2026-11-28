@@ -287,7 +287,7 @@ export class EvidenceFirewall {
             return trimmed;
         return { board_clamped: true, generated_at: board.generated_at, focus_task_id: null,
             default_codex_model: { resolved_model: null, model_source: 'codex_cli_default', reasoning_effort: null },
-            summary: board.summary, tasks: [] };
+            summary: board.summary, ...(board.prefs && { prefs: board.prefs }), tasks: [] };
     }
     /**
      * Formats `passbox_collect` response separating execution_status, reported_status,

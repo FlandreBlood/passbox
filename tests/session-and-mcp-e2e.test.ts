@@ -174,7 +174,9 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
 
       const toolsRes = await client.request('tools/list').promise;
       assert.deepEqual(
-        toolsRes.tools.map((t: any) => t.name),
+        toolsRes.tools
+          .filter((t: any) => !t._meta?.ui?.visibility || t._meta.ui.visibility.includes('model'))
+          .map((t: any) => t.name),
         [
           'passbox_delegate',
           'passbox_collect',
@@ -183,6 +185,12 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
           'passbox_recall',
           'passbox_cancel',
         ]
+      );
+      assert.deepEqual(
+        toolsRes.tools
+          .filter((t: any) => Array.isArray(t._meta?.ui?.visibility) && t._meta.ui.visibility.length === 1 && t._meta.ui.visibility[0] === 'app')
+          .map((t: any) => t.name),
+        ['passbox_ui_snapshot', 'passbox_ui_prefs']
       );
 
       // Verify command writes a coverage-artifact.txt to test verify_side_effect_files attribution!

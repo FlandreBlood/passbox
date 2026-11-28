@@ -3,14 +3,9 @@ import { redactSensitiveText } from '../observability/redact.js';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export interface BoardFileLink {
-  uri: string;
-  uri_with_line?: string;
-  rel_path: string;
-  line?: number;
-  end_line?: number;
-  column?: number;
-}
+export type { BoardFileLink } from '../types.js';
+import type { BoardFileLink } from '../types.js';
+
 
 const INVALID_PATH_TEXT = /[\0\r\n\u2028\u2029]/;
 const LINE_FRAGMENT = /#L(?<line>[1-9]\d*)(?:-L(?<endLine>[1-9]\d*))?$/;

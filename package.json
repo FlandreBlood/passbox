@@ -17,9 +17,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/build-bundle.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/build-board-ui.mjs && node scripts/build-bundle.mjs",
     "build:test": "tsc -p tsconfig.test.json",
-    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "test": "npm run build && npm run build:test && node --test dist-test/tests/*.test.js",
     "validate:plugin": "agy plugin validate . && agy plugin validate --strict ./dist/plugin-bundle"
   },

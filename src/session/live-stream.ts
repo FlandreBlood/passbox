@@ -4,36 +4,13 @@ import { parseExecutorReportText } from '../adapters/codex-schema.js';
 import { truncateUtf8ByBytes } from '../firewall/budgets.js';
 import type { ArchiveStore } from '../observability/archive-store.js';
 import { redactArgv, redactSensitiveText } from '../observability/redact.js';
-import type { ExecutorFinalReport, RevisionMetadata, RunRecord } from '../types.js';
-import { resolveWorkspaceFileLink, type BoardFileLink } from './board-links.js';
+import { readTokenUsage } from '../token-usage.js';
+import type { RevisionMetadata, RunRecord, SubagentSummary, TokenUsageSummary } from '../types.js';
+import { resolveWorkspaceFileLink } from './board-links.js';
 
-export interface LiveEntry {
-  key: string;
-  kind: string;
-  status: 'running' | 'completed' | 'failed' | 'declined' | 'canceled' | 'info';
-  at: string | null;
-  updated_at?: string;
-  duration_ms?: number;
-  text: string;
-  command?: string;
-  exit_code?: number | null;
-  aggregated_output?: string;
-  arguments?: string;
-  result?: string;
-  error?: string;
-  files?: Array<{ path: string; file_link: BoardFileLink | null }>;
-  report?: ExecutorFinalReport & { verified: false };
-  truncated?: boolean;
-}
+export type { LiveEntry, LiveStream } from '../types.js';
+import type { LiveEntry, LiveStream } from '../types.js';
 
-export interface LiveStream {
-  trust: 'untrusted_artifact_data';
-  entries: LiveEntry[];
-  omitted_count: number;
-  truncated: boolean;
-  stderr_tail: string;
-  stderr_truncated: boolean;
-}
 
 // Work on complete records so a credential prefix or item id is never lost
 // when the seek lands inside a long command, JSON string or diagnostic.
@@ -96,9 +73,166 @@ function eventStatus(event: string, item: Fields, kind: string): LiveEntry['stat
 const fields = (value: unknown): Fields =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 
+const activeStatuses = new Set(['pending', 'pending_init', 'pendinginit', 'queued', 'starting', 'in_progress', 'inprogress', 'running', 'working']);
+const terminalStatuses = new Set(['completed', 'done', 'failed', 'errored', 'cancelled', 'canceled', 'shutdown', 'closed', 'not_found', 'interrupted']);
+const isAgentStatus = (value: string) => activeStatuses.has(value.toLowerCase()) || terminalStatuses.has(value.toLowerCase());
+
+function recordCollaboration(item: Fields, entry: LiveEntry, agents: Map<string, SubagentSummary>) {
+  const touched = new Map(entry.subagents?.map(agent => [agent.id, agent]));
+  const text = (value: unknown, limit: number) => typeof value === 'string'
+    ? safeText(value, limit, false, entry).replace(/[\x00-\x1f]/g, ' ').trim() : '';
+
+  function record(value: unknown, mapId?: string) {
+    const row = fields(value);
+    const id = text(row.agent_id ?? row.thread_id ?? row.id ?? mapId, 120);
+    if (!id) return;
+    const state = row.status ?? row.state ?? value;
+    const variant = Object.keys(fields(state)).find(isAgentStatus);
+    const status = text(variant ?? state, 48).toLowerCase();
+    const previous = agents.get(id);
+    const currentStatus = status || previous?.status || (item.tool === 'spawn_agent' ? 'pending' : 'unknown');
+    const agent: SubagentSummary = { ...previous, id, status: currentStatus, active: activeStatuses.has(currentStatus),
+      updated_at: entry.updated_at ?? previous?.updated_at ?? null };
+    const stamp = row.updated_at;
+    if (typeof stamp === 'string' && Number.isFinite(Date.parse(stamp))) agent.updated_at = new Date(stamp).toISOString();
+    const name = text(row.name ?? row.nickname ?? row.agent_nickname ?? row.agent_name, 96);
+    const role = text(row.role ?? row.agent_role ?? row.agent_type, 64);
+    const tool = text(item.tool ?? row.tool, 96);
+    const summary = text(row.summary ?? row.message ?? (variant && fields(state)[variant]), 256);
+    if (name) agent.name = name;
+    if (role) agent.role = role;
+    if (tool) agent.tool = tool;
+    if (summary) agent.summary = summary;
+    agents.delete(id);
+    agents.set(id, agent);
+    touched.set(id, agent);
+  }
+
+  function readStates(value: unknown) {
+    if (Array.isArray(value)) {
+      for (const row of value) record(row);
+    } else if (fields(value).agent_id || fields(value).thread_id || fields(value).id) {
+      record(value);
+    } else {
+      for (const [id, row] of Object.entries(fields(value))) {
+        const agent = fields(row);
+        if (agent.status || agent.state || Object.keys(agent).some(isAgentStatus) || (typeof row === 'string' && isAgentStatus(row))) {
+          record(row, id);
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(item.receiver_thread_ids)) {
+    for (const id of item.receiver_thread_ids) if (typeof id === 'string') record({}, id);
+  }
+  let result = item.result;
+  if (typeof result === 'string' && /^\s*[[{]/.test(result)) {
+    try { result = JSON.parse(result); } catch { /* Free-form native result. */ }
+  }
+  const nested = fields(result);
+  if (nested.agents_states || nested.agent_statuses) {
+    readStates(nested.agents_states);
+    readStates(nested.agent_statuses);
+  } else {
+    readStates(typeof nested.status === 'object' && !nested.agent_id && !nested.id && !nested.thread_id ? nested.status : result);
+  }
+  readStates(item.agents_states);
+  readStates(item.agent_statuses);
+  if (touched.size) {
+    entry.subagents = boundAgents(touched, 12, 4096);
+    entry.truncated ||= entry.subagents.length < touched.size;
+  }
+}
+
+function boundAgents(agents: Map<string, SubagentSummary>, limit: number, bytes: number): SubagentSummary[] {
+  const result: SubagentSummary[] = [];
+  bytes -= 2; // Array delimiters on the wire.
+  for (const agent of [...agents.values()].reverse()) {
+    bytes -= Buffer.byteLength(JSON.stringify(agent)) + 1;
+    if (result.length === limit || bytes < 0) break;
+    result.push(agent);
+  }
+  return result.reverse();
+}
+
+interface TelemetryCursor {
+  inode: number;
+  offset: number;
+  mtime: number;
+  agents: Map<string, SubagentSummary>;
+  tools: Map<string, string>;
+  usage?: TokenUsageSummary;
+}
+
+// The visible timeline is a tail. An agent can keep working long after its
+// spawn leaves that window. Project just collaboration and usage from complete
+// appended records, without opening every other task's artifacts on each poll.
+export class RunTelemetryReader {
+  private cursors = new Map<string, TelemetryCursor>();
+
+  read(file: string) {
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    let cursor = this.cursors.get(file);
+    if (!cursor || cursor.inode !== stat?.ino || cursor.offset > stat.size ||
+        (stat.size === cursor.offset && stat.mtimeMs !== cursor.mtime)) {
+      cursor = { inode: stat?.ino ?? 0, offset: 0, mtime: 0, agents: new Map(), tools: new Map() };
+    }
+    if (stat && cursor.offset < stat.size) {
+      const fd = fs.openSync(file, 'r');
+      try {
+        let pos = cursor.offset;
+        let fragments: Buffer[] = [];
+        while (pos < stat.size) {
+          const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, stat.size - pos));
+          const length = fs.readSync(fd, chunk, 0, chunk.length, pos);
+          if (!length) break;
+          const data = chunk.subarray(0, length);
+          let start = 0;
+          for (let end = data.indexOf(10); end >= 0; end = data.indexOf(10, start)) {
+            const part = data.subarray(start, end);
+            const line = fragments.length ? Buffer.concat([...fragments, part]) : part;
+            this.observe(cursor, line);
+            fragments = [];
+            start = end + 1;
+            cursor.offset = pos + start;
+          }
+          if (start < length) fragments.push(data.subarray(start));
+          pos += length;
+        }
+      } finally { fs.closeSync(fd); }
+      cursor.mtime = stat.mtimeMs;
+    }
+    this.cursors.delete(file);
+    this.cursors.set(file, cursor);
+    if (this.cursors.size > 64) this.cursors.delete(this.cursors.keys().next().value!);
+    return { subagents: boundAgents(cursor.agents, 32, 8192), count: cursor.agents.size,
+      active_subagents: [...cursor.agents.values()].filter(a => a.active).length, usage: cursor.usage };
+  }
+
+  private observe(cursor: TelemetryCursor, line: Buffer) {
+    if (!line.includes('collab_tool_call') && !line.includes('turn.completed') &&
+        !line.includes('agents_states') && !line.includes('agent_statuses') && !line.includes('"result"')) return;
+    let ev: Fields;
+    try { ev = fields(JSON.parse(line.toString('utf8'))); } catch { return; }
+    if (ev.type === 'turn.completed') cursor.usage = readTokenUsage(ev.usage) ?? cursor.usage;
+    const item = fields(ev.item ?? ev);
+    const id = typeof item.id === 'string' ? safeText(item.id, 128) : '';
+    if (item.type !== 'collab_tool_call' && (item.type || !cursor.tools.has(id))) return;
+    const tool = safeText(item.tool ?? cursor.tools.get(id), 96);
+    if (id) cursor.tools.set(id, tool);
+    const stamp = ev.timestamp ?? item.timestamp ?? ev.at;
+    const entry: LiveEntry = { key: id, kind: 'collab_tool_call', text: tool, status: 'info', at: null };
+    if (typeof stamp === 'string' && Number.isFinite(Date.parse(stamp))) entry.updated_at = new Date(stamp).toISOString();
+    recordCollaboration({ ...item, tool }, entry, cursor.agents);
+    if (id && (ev.type === 'item.completed' || ev.type === 'item.failed')) cursor.tools.delete(id);
+  }
+}
+
 export function readLiveStream(
   archive: ArchiveStore, taskId: string, workspace: string,
-  run: Pick<RunRecord, 'run_id' | 'published_revision' | 'started_at' | 'finished_at'>, meta?: RevisionMetadata
+  run: Pick<RunRecord, 'run_id' | 'published_revision' | 'started_at' | 'finished_at'>, meta?: RevisionMetadata,
+  telemetry?: RunTelemetryReader
 ): LiveStream {
   const paths = archive.runPaths(taskId, run.run_id);
   const traceFile = !fs.existsSync(paths.rawTraceFile) && run.published_revision != null
@@ -118,6 +252,8 @@ export function readLiveStream(
     times.set(key, bucket);
   }
   const timeline = new Map<string, LiveEntry>();
+  const agents = new Map<string, SubagentSummary>();
+  let usage: TokenUsageSummary | undefined;
   let offset = trace.offset;
   for (const line of trace.text.split('\n')) {
     const position = offset;
@@ -127,10 +263,13 @@ export function readLiveStream(
     try { ev = fields(JSON.parse(line)); } catch { continue; } // Partial concurrent append.
     const item = ev.item ? fields(ev.item) : ev;
     const event = String(ev.type ?? '');
-    const key = typeof item.id === 'string' ? 'item:' + safeText(item.id, 128) : 'trace:' + position;
+    const eventUsage = readTokenUsage(ev.usage);
+    if (event === 'turn.completed' && eventUsage) usage = eventUsage;
+    const entryUsage = ev.item ? readTokenUsage(item.usage) ?? eventUsage : eventUsage;
+    const key = !event.startsWith('turn.') && typeof item.id === 'string' ? 'item:' + safeText(item.id, 128) : 'trace:' + position;
     const previous = timeline.get(key);
-    const kind = String(event.startsWith('turn.') ? 'turn' : item.type ?? previous?.kind ?? event);
-    if (!['reasoning', 'command_execution', 'mcp_tool_call', 'web_search', 'collab_tool_call',
+    const kind = safeText(event.startsWith('turn.') ? 'turn' : item.type ?? previous?.kind ?? event, 96);
+    if (!entryUsage && !previous?.usage && !['reasoning', 'command_execution', 'mcp_tool_call', 'web_search', 'collab_tool_call',
       'file_change', 'agent_message', 'turn', 'phase', 'error'].includes(kind)) continue;
     const status = eventStatus(event, item, kind);
     const activityKind = ({ command_execution: 'command', mcp_tool_call: 'tool', web_search: 'tool',
@@ -142,6 +281,7 @@ export function readLiveStream(
     const at = typeof stamp === 'string' && Number.isFinite(Date.parse(stamp))
       ? new Date(stamp).toISOString() : null;
     const entry: LiveEntry = { key, kind, text: kind, ...previous, status, at: previous?.at ?? at };
+    if (entryUsage) entry.usage = entryUsage;
     if (at) entry.updated_at = at;
     if (typeof item.duration_ms === 'number') entry.duration_ms = item.duration_ms;
     else if (previous?.at && at) entry.duration_ms = Math.max(0, Date.parse(at) - Date.parse(previous.at));
@@ -154,6 +294,7 @@ export function readLiveStream(
       if (item.tool) entry.text = safeText([item.server, item.tool].filter(Boolean).join('.'), 256);
       const args = item.arguments ?? item.prompt;
       if (args != null) entry.arguments = safeText(args, 2048, false, entry);
+      if (kind === 'collab_tool_call') recordCollaboration(item, entry, agents);
       const result = item.result ?? item.agents_states ?? item.agent_statuses;
       if (result != null) entry.result = safeText(result, 2048, false, entry);
     } else if (kind === 'file_change' && Array.isArray(item.changes)) {
@@ -236,6 +377,10 @@ export function readLiveStream(
   const stderr = readTail(paths.stderrFile, 64 * 1024, 4096);
   const stderr_tail = safeText(stderr.text, 4096, true);
   const omitted_count = ordered.length - entries.length;
-  return { trust: 'untrusted_artifact_data', entries: entries.reverse(), omitted_count, truncated: Boolean(trace.offset || omitted_count || entries.some(entry => entry.truncated)),
+  const full = trace.offset ? (telemetry ?? new RunTelemetryReader()).read(traceFile) : null;
+  const subagents = full?.subagents ?? boundAgents(agents, 32, 8192);
+  return { trust: 'untrusted_artifact_data', entries: entries.reverse(), subagents, usage: readTokenUsage(meta?.usage) ?? full?.usage ?? usage,
+    active_subagents: full?.active_subagents ?? [...agents.values()].filter(agent => agent.active).length, omitted_count,
+    truncated: Boolean(trace.offset || omitted_count || subagents.length < agents.size || entries.some(entry => entry.truncated)),
     stderr_tail, stderr_truncated: Boolean(stderr.offset || Buffer.byteLength(redactSensitiveText(stderr.text)) > 4096) };
 }

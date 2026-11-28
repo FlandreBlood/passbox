@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import { readTokenUsage } from '../token-usage.js';
 import type {
   ExecutionStatus,
   ExecutorFinalReport,
@@ -332,9 +333,8 @@ export async function runNativeCodexTurn(
     if (type === 'turn.completed') {
       recordActivity('turn', type, 'completed');
       turnCompleted = true;
-      if (ev.usage && typeof ev.usage === 'object') {
-        usage = ev.usage as TokenUsageSummary;
-      }
+      // Native turn.completed carries the latest cumulative token snapshot.
+      usage = readTokenUsage(ev.usage) ?? usage;
       return;
     }
     if (type === 'turn.failed') {

@@ -100,13 +100,15 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
       const board: PassboxBoardSnapshot = {
         generated_at: new Date().toISOString(), focus_task_id: 'pb_1', tasks: [],
         default_codex_model: { resolved_model: null, model_source: 'codex_cli_default', reasoning_effort: null },
-        summary: { total_tasks: 1, running_tasks: 0, idle_tasks: 1, failed_or_interrupted_tasks: 0 },
+        summary: { total_tasks: 1, running_tasks: 0, idle_tasks: 1, failed_or_interrupted_tasks: 0,
+          input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0,
+          total_duration_ms: 0, active_subagents: 0 },
         task_detail: {
           task_id: 'pb_1', title: 'Task', objective_full: '\0'.repeat(29000), objective_truncated: false,
           contract_summary: { workspace_mode: 'snapshot' }, selected_run_id: 'run_1',
           runs_prompts: [{ run_id: 'run_1', sequence: 1, mode: 'initial', instruction_full: 'guidance', instruction_truncated: false }],
           rendered_prompt: '"\\'.repeat(12000), rendered_prompt_truncated: false,
-          selected_run_live: { trust: 'untrusted_artifact_data', entries, omitted_count: 20,
+          selected_run_live: { trust: 'untrusted_artifact_data', entries, subagents: [], active_subagents: 0, omitted_count: 20,
             truncated: true, stderr_tail: 'diagnostic', stderr_truncated: false },
         },
       };

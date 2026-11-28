@@ -2,30 +2,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { deriveTaskTitle } from './task-title.js';
-import { readLiveStream, type LiveStream } from './live-stream.js';
+import { readLiveStream, RunTelemetryReader, type LiveStream } from './live-stream.js';
+import { readTokenUsage, sumTokenUsage } from '../token-usage.js';
 import { redactArgv } from '../observability/redact.js';
 import { boundActivitySummary, truncateUtf8ByBytes } from '../firewall/budgets.js';
-import { resolveEvidenceFileLink, resolveWorkspaceFileLink, type BoardFileLink } from './board-links.js';
+import { resolveEvidenceFileLink, resolveWorkspaceFileLink } from './board-links.js';
 import type {
+  BoardCoordinatorRow, BoardExecutorRow, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, PassboxBoardSnapshot,
   CallerMetadata,
-  ChangedFileEntry,
   ClaimItem,
   CoordinatorActionKind,
-  DiffTotals,
-  ExecutionStatus,
-  ExitReasonInfo,
   ModelSource,
-  NativeHarnessEventClaim,
   ReasoningEffort,
-  ReportedStatus,
   RevisionMetadata,
-  RunActivityItem,
   RunRecord,
   TaskContract,
   TaskRecord,
   TokenUsageSummary,
-  VerificationStatus,
-  VerifyCommandResult,
 } from '../types.js';
 import {
   buildInitialDelegationPrompt,
@@ -63,129 +56,15 @@ import {
   type WorkerRunSpec,
 } from './run-finalizer.js';
 
-export interface BoardCoordinatorRow {
-  agent: string;
-  model: string | null;
-  session_id: string | null;
-  bridge_state:
-    | 'collecting'
-    | 'queued_steer'
-    | 'delegated_running'
-    | 'canceled'
-    | 'idle_collected'
-    | 'idle_ready';
-  last_action: CoordinatorActionKind;
-  last_action_detail: string | null;
-  last_action_at: string;
-  queued_steers_count: number;
+export type { BoardCoordinatorRow, BoardExecutorRow, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, PassboxBoardSnapshot } from '../types.js';
+
+function runDuration(run: RunRecord | null, archivedDuration?: number | null, now = Date.now()): number | null {
+  if (!run) return null;
+  const elapsed = run.duration_ms ?? archivedDuration ??
+    ((run.finished_at ? Date.parse(run.finished_at) : run.status === 'running' ? now : NaN) - Date.parse(run.started_at));
+  return Number.isFinite(elapsed) ? Math.max(0, elapsed) : null;
 }
 
-export interface BoardExecutorRow {
-  run_id: string | null;
-  mode: RunRecord['mode'] | null;
-  status: ExecutionStatus;
-  phase: string;
-  thread_id: string | null;
-  resolved_model: string | null;
-  model_source: ModelSource;
-  reasoning_effort: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_ms: number | null;
-  last_event: string | null;
-  last_event_at: string | null;
-  exit_code: number | null;
-  exit_reason: ExitReasonInfo;
-}
-
-export interface BoardRevisionDetail {
-  run_id: string;
-  sequence: number;
-  mode: RunRecord['mode'];
-  revision: number | null;
-  started_at: string;
-  finished_at: string | null;
-  duration_ms: number | null;
-  thread_id: string | null;
-  resolved_model: string | null;
-  model_source: ModelSource;
-  reasoning_effort: string | null;
-  execution_status: ExecutionStatus;
-  reported_status: ReportedStatus;
-  verification_status: VerificationStatus;
-  exit_code: number | null;
-  exit_reason: ExitReasonInfo;
-  instruction_excerpt: string;
-  delta_totals: DiffTotals | null;
-  ledger_totals: DiffTotals | null;
-  delta_files: Array<Pick<ChangedFileEntry, 'path' | 'status' | 'insertions' | 'deletions'> & {
-    file_link: BoardFileLink | null;
-  }>;
-  unexpected_files: string[];
-  external_drift_files: string[];
-  verify_side_effect_files: string[];
-  verify_results: VerifyCommandResult[];
-  unverified_blockers: Array<ClaimItem & { evidence_link: BoardFileLink | null }>;
-  unverified_counter_evidence: Array<ClaimItem & { evidence_link: BoardFileLink | null }>;
-  activities: RunActivityItem[];
-  activities_omitted_count: number;
-  native_events: NativeHarnessEventClaim[];
-  usage: TokenUsageSummary | null;
-  error_summary: string | null;
-}
-
-export interface BoardTaskDetail {
-  task_id: string;
-  title: string;
-  objective_full: string;
-  objective_truncated: boolean;
-  contract_summary: TaskContract;
-  contract_truncated?: boolean;
-  selected_run_id: string | null;
-  runs_prompts: Array<Pick<RunRecord, 'run_id' | 'sequence' | 'mode'> & {
-    instruction_full: string;
-    instruction_truncated: boolean;
-  }>;
-  runs_prompts_omitted?: number;
-  rendered_prompt: string;
-  rendered_prompt_truncated: boolean;
-  selected_run_live: LiveStream | null;
-}
-
-export interface BoardTaskItem {
-  title: string;
-  task_id: string;
-  objective: string;
-  workspace: string;
-  workspace_name: string;
-  workspace_mode: 'snapshot' | 'worktree';
-  state: 'running' | 'idle';
-  current_revision: number;
-  created_at: string;
-  updated_at: string;
-  coordinator: BoardCoordinatorRow;
-  executor: BoardExecutorRow;
-  ledger_totals: DiffTotals;
-  runs: BoardRevisionDetail[];
-}
-
-export interface PassboxBoardSnapshot {
-  task_detail?: BoardTaskDetail;
-  generated_at: string;
-  focus_task_id: string | null;
-  default_codex_model: {
-    resolved_model: string | null;
-    model_source: ModelSource;
-    reasoning_effort: string | null;
-  };
-  summary: {
-    total_tasks: number;
-    running_tasks: number;
-    idle_tasks: number;
-    failed_or_interrupted_tasks: number;
-  };
-  tasks: BoardTaskItem[];
-}
 
 function makeTaskId(): string {
   const stamp = new Date()
@@ -323,6 +202,8 @@ export function resolveMaxCollectWaitSeconds(): number {
 export class SessionManager {
   readonly archive: ArchiveStore;
   private readonly lastBornCheckMs = new Map<string, number>();
+  private readonly revisionMetrics = new Map<string, Pick<RevisionMetadata, 'usage' | 'duration_ms'>>();
+  private readonly telemetry = new RunTelemetryReader();
 
   constructor(archive: ArchiveStore) {
     this.archive = archive;
@@ -1242,6 +1123,51 @@ export class SessionManager {
     }
 
     const defaultCodex = resolveEffectiveCodexModel({});
+    const now = Date.now();
+    const totals = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0,
+      total_duration_ms: 0, active_subagents: 0 };
+    const revisions = new Map<string, RevisionMetadata | undefined>();
+    const revision = (taskId: string, rev: number | null) => {
+      if (!rev) return;
+      const key = taskId + '/' + rev;
+      if (!revisions.has(key)) {
+        try { revisions.set(key, this.archive.readRevisionMetadata(taskId, rev)); }
+        catch { revisions.set(key, undefined); }
+      }
+      return revisions.get(key);
+    };
+    const activeStreams = new Map<string, LiveStream>();
+    const runUsage = new Map<RunRecord, TokenUsageSummary>();
+    const taskUsage = new Map<string, TokenUsageSummary>();
+    for (const { task, activeRun } of loaded) {
+      const live = activeRun && readLiveStream(this.archive, task.task_id, task.execution_workspace, activeRun, undefined, this.telemetry);
+      if (live) {
+        activeStreams.set(task.task_id, live);
+        totals.active_subagents += live.active_subagents;
+      }
+      for (const run of task.runs) {
+        const key = task.task_id + '/' + run.published_revision;
+        let metrics = this.revisionMetrics.get(key);
+        if (!metrics && run.published_revision != null) {
+          const meta = revision(task.task_id, run.published_revision);
+          if (meta) {
+            // Older and recovered revisions can have a trace without persisted usage.
+            let usage = readTokenUsage(meta.usage);
+            if (!usage) {
+              const file = path.join(this.archive.revisionDir(task.task_id, run.published_revision), 'raw_trace.jsonl');
+              try { usage = this.telemetry.read(file).usage; } catch { /* Archived trace unavailable. */ }
+            }
+            metrics = { usage, duration_ms: meta.duration_ms };
+            this.revisionMetrics.set(key, metrics);
+          }
+        }
+        const usage = metrics?.usage ?? (run === activeRun ? live?.usage : undefined);
+        if (usage) runUsage.set(run, usage);
+        totals.total_duration_ms += runDuration(run, metrics?.duration_ms, now) ?? 0;
+      }
+      const usage = sumTokenUsage(task.runs.map(run => runUsage.get(run)));
+      if (usage) taskUsage.set(task.task_id, usage);
+    }
 
     let detail: BoardTaskDetail | undefined;
     const detailTaskId = options?.includeDetail ? options.focusTaskId ?? selected[0]?.task.task_id : null;
@@ -1297,13 +1223,6 @@ export class SessionManager {
         queued_steers_count: queuedCount,
       };
 
-      const revMetaByRev = new Map<number, RevisionMetadata>();
-      for (let r = 1; r <= task.current_revision; r++) {
-        try {
-          revMetaByRev.set(r, this.archive.readRevisionMetadata(task.task_id, r));
-        } catch {}
-      }
-
       const resolveRunModel = (run: RunRecord | null, meta?: RevisionMetadata) => {
         if (!run) {
           return {
@@ -1326,19 +1245,6 @@ export class SessionManager {
         });
       };
 
-      const resolveRunDuration = (run: RunRecord | null, meta?: RevisionMetadata): number | null => {
-        if (!run) return null;
-        if (typeof run.duration_ms === 'number') return run.duration_ms;
-        if (typeof meta?.duration_ms === 'number') return meta.duration_ms;
-        if (run.finished_at) {
-          return Math.max(0, Date.parse(run.finished_at) - Date.parse(run.started_at));
-        }
-        if (run.status === 'running') {
-          return Math.max(0, Date.now() - Date.parse(run.started_at));
-        }
-        return null;
-      };
-
       const resolveRunLastEvent = (run: RunRecord | null): string | null => {
         if (!run) return null;
         if (run.last_event) return redactSensitiveText(run.last_event).slice(0, 160);
@@ -1347,10 +1253,7 @@ export class SessionManager {
         return tailEv ? redactSensitiveText(tailEv).slice(0, 160) : null;
       };
 
-      const latestMeta =
-        latestRun?.published_revision != null
-          ? revMetaByRev.get(latestRun.published_revision)
-          : revMetaByRev.get(task.current_revision);
+      const latestMeta = revision(task.task_id, latestRun ? latestRun.published_revision : task.current_revision);
 
       const execModel = resolveRunModel(latestRun, latestMeta);
       const execExitReason =
@@ -1372,7 +1275,7 @@ export class SessionManager {
         reasoning_effort: execModel.reasoningEffort,
         started_at: latestRun?.started_at ?? null,
         finished_at: latestRun?.finished_at ?? null,
-        duration_ms: resolveRunDuration(latestRun, latestMeta),
+        duration_ms: runDuration(latestRun, latestMeta?.duration_ms, now),
         last_event: resolveRunLastEvent(latestRun),
         last_event_at: latestRun?.last_event_at ?? latestRun?.finished_at ?? task.updated_at,
         exit_code: latestRun?.exit_code ?? latestMeta?.exit_code ?? null,
@@ -1417,17 +1320,18 @@ export class SessionManager {
           },
           selected_run_id: run?.run_id ?? null,
           rendered_prompt: rendered.text, rendered_prompt_truncated: rendered.truncated,
-          runs_prompts: task.runs.map(({ run_id, sequence, mode, instruction }) => {
-            const bounded = truncateUtf8ByBytes(redactSensitiveText(instruction), 16 * 1024);
-            return { run_id, sequence, mode, instruction_full: bounded.text, instruction_truncated: bounded.truncated };
+          runs_prompts: task.runs.map(run => {
+            const bounded = truncateUtf8ByBytes(redactSensitiveText(run.instruction), 16 * 1024);
+            return { run_id: run.run_id, sequence: run.sequence, mode: run.mode, usage: runUsage.get(run),
+              instruction_full: bounded.text, instruction_truncated: bounded.truncated };
           }),
-          selected_run_live: run ? readLiveStream(this.archive, task.task_id, task.execution_workspace,
-            run, revMetaByRev.get(run.published_revision ?? 0)) : null,
+          selected_run_live: run === activeRun && run ? activeStreams.get(task.task_id)! :
+            run ? readLiveStream(this.archive, task.task_id, task.execution_workspace,
+              run, revision(task.task_id, run.published_revision), this.telemetry) : null,
         };
       }
       const runDetails: BoardRevisionDetail[] = visibleRuns.map((run) => {
-        const meta =
-          run.published_revision != null ? revMetaByRev.get(run.published_revision) : undefined;
+        const meta = revision(task.task_id, run.published_revision);
         const activitySummary = run.status === 'running'
           ? boundActivitySummary(this.archive.readRunActivities(task.task_id, run.run_id))
           : boundActivitySummary(meta?.activities, meta?.activities_omitted_count);
@@ -1446,7 +1350,7 @@ export class SessionManager {
           revision: run.published_revision,
           started_at: run.started_at,
           finished_at: run.finished_at,
-          duration_ms: resolveRunDuration(run, meta),
+          duration_ms: runDuration(run, meta?.duration_ms, now),
           thread_id: run.thread_id,
           resolved_model: rModel.resolvedModel,
           model_source: rModel.modelSource,
@@ -1483,12 +1387,12 @@ export class SessionManager {
             source: e.source,
             message: redactSensitiveText(e.message).slice(0, 280),
           })),
-          usage: meta?.usage ?? null,
+          usage: runUsage.get(run) ?? null,
           error_summary: run.error_summary ? redactSensitiveText(run.error_summary).slice(0, 320) : null,
         };
       });
 
-      const latestPublishedMeta = revMetaByRev.get(task.current_revision);
+      const latestPublishedMeta = revision(task.task_id, task.current_revision);
       const ledgerTotals = latestPublishedMeta?.ledger_totals ?? {
         files_changed: 0,
         insertions: 0,
@@ -1499,6 +1403,7 @@ export class SessionManager {
       return {
         task_id: task.task_id,
         title,
+        usage: taskUsage.get(task.task_id),
         objective: redactSensitiveText(task.objective).slice(0, 500),
         workspace: redactSensitiveText(task.execution_workspace),
         workspace_name: redactSensitiveText(path.basename(task.repo_root || task.execution_workspace) || task.execution_workspace),
@@ -1523,6 +1428,8 @@ export class SessionManager {
         reasoning_effort: defaultCodex.reasoningEffort,
       },
       summary: {
+        ...totals,
+        ...sumTokenUsage(taskUsage.values()),
         total_tasks: loaded.length,
         running_tasks: runningCount,
         idle_tasks: idleCount,

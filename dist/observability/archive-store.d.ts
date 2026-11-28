@@ -1,4 +1,4 @@
-import type { CoordinatorActivityRecord, RecallIndexEntry, RevisionMetadata, RunActivityItem } from '../types.js';
+import type { CoordinatorActivityRecord, RecallIndexEntry, RevisionMetadata, RunActivityItem, UiPreferences } from '../types.js';
 export declare function resolvePluginDataDir(explicitDataDir?: string): string;
 export declare function shortHash(input: string, len?: number): string;
 export interface RunArtifactPaths {
@@ -53,6 +53,8 @@ export declare function sliceUtf8BufferAligned(buf: Buffer, startByte: number, m
 export declare class ArchiveStore {
     readonly dataDir: string;
     constructor(explicitDataDir?: string);
+    readUiPrefs(): UiPreferences;
+    updateUiPrefs(patch: Record<string, unknown>): UiPreferences;
     tasksRootDir(): string;
     worktreesRootDir(): string;
     recallRegistryDir(): string;

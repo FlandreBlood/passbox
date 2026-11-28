@@ -7,8 +7,10 @@ import type {
   RecallIndexEntry,
   RevisionMetadata,
   RunActivityItem,
+  UiPreferences,
 } from '../types.js';
-import { readJsonWithRetry, writeAtomicJson, writeAtomicText } from './fs-atomic.js';
+import { DEFAULT_UI_PREFS, UI_PREF_VALUES } from '../types.js';
+import { readJsonWithRetry, withDirectoryLock, writeAtomicJson, writeAtomicText } from './fs-atomic.js';
 import { redactSensitiveText } from './redact.js';
 import { sanitizeActivityItem } from '../firewall/budgets.js';
 
@@ -108,6 +110,33 @@ export class ArchiveStore {
 
   constructor(explicitDataDir?: string) {
     this.dataDir = resolvePluginDataDir(explicitDataDir);
+  }
+
+  readUiPrefs(): UiPreferences {
+    const file = path.join(this.dataDir, 'ui-prefs.json');
+    const prefs = { ...DEFAULT_UI_PREFS };
+    if (!fs.existsSync(file)) return prefs;
+    const stored = readJsonWithRetry<Partial<UiPreferences>>(file);
+    for (const [key, values] of Object.entries(UI_PREF_VALUES)) {
+      const value = stored?.[key as keyof UiPreferences];
+      if (value && (values as readonly string[]).includes(value)) Object.assign(prefs, { [key]: value });
+    }
+    return prefs;
+  }
+
+  updateUiPrefs(patch: Record<string, unknown>): UiPreferences {
+    for (const [key, value] of Object.entries(patch)) {
+      const allowed = UI_PREF_VALUES[key as keyof UiPreferences] as readonly string[] | undefined;
+      if (!Object.hasOwn(UI_PREF_VALUES, key) || typeof value !== 'string' || !allowed?.includes(value)) {
+        throw new Error('Invalid UI preference.');
+      }
+    }
+    if (!Object.keys(patch).length) return this.readUiPrefs();
+    return withDirectoryLock(path.join(this.dataDir, 'locks', 'ui-prefs.lock'), () => {
+      const prefs = { ...this.readUiPrefs(), ...patch };
+      writeAtomicJson(path.join(this.dataDir, 'ui-prefs.json'), prefs);
+      return prefs;
+    });
   }
 
   tasksRootDir(): string {

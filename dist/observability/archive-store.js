@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { readJsonWithRetry, writeAtomicJson, writeAtomicText } from './fs-atomic.js';
+import { DEFAULT_UI_PREFS, UI_PREF_VALUES } from '../types.js';
+import { readJsonWithRetry, withDirectoryLock, writeAtomicJson, writeAtomicText } from './fs-atomic.js';
 import { redactSensitiveText } from './redact.js';
 import { sanitizeActivityItem } from '../firewall/budgets.js';
 export function resolvePluginDataDir(explicitDataDir) {
@@ -49,6 +50,34 @@ export class ArchiveStore {
     dataDir;
     constructor(explicitDataDir) {
         this.dataDir = resolvePluginDataDir(explicitDataDir);
+    }
+    readUiPrefs() {
+        const file = path.join(this.dataDir, 'ui-prefs.json');
+        const prefs = { ...DEFAULT_UI_PREFS };
+        if (!fs.existsSync(file))
+            return prefs;
+        const stored = readJsonWithRetry(file);
+        for (const [key, values] of Object.entries(UI_PREF_VALUES)) {
+            const value = stored?.[key];
+            if (value && values.includes(value))
+                Object.assign(prefs, { [key]: value });
+        }
+        return prefs;
+    }
+    updateUiPrefs(patch) {
+        for (const [key, value] of Object.entries(patch)) {
+            const allowed = UI_PREF_VALUES[key];
+            if (!Object.hasOwn(UI_PREF_VALUES, key) || typeof value !== 'string' || !allowed?.includes(value)) {
+                throw new Error('Invalid UI preference.');
+            }
+        }
+        if (!Object.keys(patch).length)
+            return this.readUiPrefs();
+        return withDirectoryLock(path.join(this.dataDir, 'locks', 'ui-prefs.lock'), () => {
+            const prefs = { ...this.readUiPrefs(), ...patch };
+            writeAtomicJson(path.join(this.dataDir, 'ui-prefs.json'), prefs);
+            return prefs;
+        });
     }
     tasksRootDir() {
         const p = path.join(this.dataDir, 'tasks');

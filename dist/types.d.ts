@@ -244,3 +244,188 @@ export interface BudgetOptions {
     recall_bytes?: number;
     hard_max_bytes?: number;
 }
+export interface BoardFileLink {
+    uri: string;
+    uri_with_line?: string;
+    rel_path: string;
+    line?: number;
+    end_line?: number;
+    column?: number;
+}
+export declare const UI_PREF_VALUES: {
+    readonly lang: readonly ["zh", "en"];
+    readonly stage_mode: readonly ["tasks", "flow", "inspector"];
+    readonly flow_scope: readonly ["auto", "fleet", "run"];
+    readonly filter: readonly ["all", "running", "attention"];
+};
+export type UiPreferences = {
+    [K in keyof typeof UI_PREF_VALUES]: typeof UI_PREF_VALUES[K][number];
+};
+export declare const DEFAULT_UI_PREFS: UiPreferences;
+export interface SubagentSummary {
+    id: string;
+    name?: string;
+    role?: string;
+    status: string;
+    active: boolean;
+    tool?: string;
+    summary?: string;
+    updated_at: string | null;
+}
+export interface LiveEntry {
+    key: string;
+    kind: string;
+    usage?: TokenUsageSummary;
+    status: 'running' | 'completed' | 'failed' | 'declined' | 'canceled' | 'info';
+    at: string | null;
+    updated_at?: string;
+    duration_ms?: number;
+    text: string;
+    command?: string;
+    exit_code?: number | null;
+    aggregated_output?: string;
+    arguments?: string;
+    result?: string;
+    subagents?: SubagentSummary[];
+    error?: string;
+    files?: Array<{
+        path: string;
+        file_link: BoardFileLink | null;
+    }>;
+    report?: ExecutorFinalReport & {
+        verified: false;
+    };
+    truncated?: boolean;
+}
+export interface LiveStream {
+    trust: 'untrusted_artifact_data';
+    entries: LiveEntry[];
+    subagents: SubagentSummary[];
+    active_subagents: number;
+    usage?: TokenUsageSummary;
+    omitted_count: number;
+    truncated: boolean;
+    stderr_tail: string;
+    stderr_truncated: boolean;
+}
+export interface BoardCoordinatorRow {
+    agent: string;
+    model: string | null;
+    session_id: string | null;
+    bridge_state: 'collecting' | 'queued_steer' | 'delegated_running' | 'canceled' | 'idle_collected' | 'idle_ready';
+    last_action: CoordinatorActionKind;
+    last_action_detail: string | null;
+    last_action_at: string;
+    queued_steers_count: number;
+}
+export interface BoardExecutorRow {
+    run_id: string | null;
+    mode: RunRecord['mode'] | null;
+    status: ExecutionStatus;
+    phase: string;
+    thread_id: string | null;
+    resolved_model: string | null;
+    model_source: ModelSource;
+    reasoning_effort: string | null;
+    started_at: string | null;
+    finished_at: string | null;
+    duration_ms: number | null;
+    last_event: string | null;
+    last_event_at: string | null;
+    exit_code: number | null;
+    exit_reason: ExitReasonInfo;
+}
+export interface BoardRevisionDetail {
+    run_id: string;
+    sequence: number;
+    mode: RunRecord['mode'];
+    revision: number | null;
+    started_at: string;
+    finished_at: string | null;
+    duration_ms: number | null;
+    thread_id: string | null;
+    resolved_model: string | null;
+    model_source: ModelSource;
+    reasoning_effort: string | null;
+    execution_status: ExecutionStatus;
+    reported_status: ReportedStatus;
+    verification_status: VerificationStatus;
+    exit_code: number | null;
+    exit_reason: ExitReasonInfo;
+    instruction_excerpt: string;
+    delta_totals: DiffTotals | null;
+    ledger_totals: DiffTotals | null;
+    delta_files: Array<Pick<ChangedFileEntry, 'path' | 'status' | 'insertions' | 'deletions'> & {
+        file_link: BoardFileLink | null;
+    }>;
+    unexpected_files: string[];
+    external_drift_files: string[];
+    verify_side_effect_files: string[];
+    verify_results: VerifyCommandResult[];
+    unverified_blockers: Array<ClaimItem & {
+        evidence_link: BoardFileLink | null;
+    }>;
+    unverified_counter_evidence: Array<ClaimItem & {
+        evidence_link: BoardFileLink | null;
+    }>;
+    activities: RunActivityItem[];
+    activities_omitted_count: number;
+    native_events: NativeHarnessEventClaim[];
+    usage: TokenUsageSummary | null;
+    error_summary: string | null;
+}
+export interface BoardTaskDetail {
+    task_id: string;
+    title: string;
+    objective_full: string;
+    objective_truncated: boolean;
+    contract_summary: TaskContract;
+    contract_truncated?: boolean;
+    selected_run_id: string | null;
+    runs_prompts: Array<Pick<RunRecord, 'run_id' | 'sequence' | 'mode'> & {
+        usage?: TokenUsageSummary;
+        instruction_full: string;
+        instruction_truncated: boolean;
+    }>;
+    runs_prompts_omitted?: number;
+    rendered_prompt: string;
+    rendered_prompt_truncated: boolean;
+    selected_run_live: LiveStream | null;
+}
+export interface BoardTaskItem {
+    title: string;
+    task_id: string;
+    usage?: TokenUsageSummary;
+    objective: string;
+    workspace: string;
+    workspace_name: string;
+    workspace_mode: 'snapshot' | 'worktree';
+    state: 'running' | 'idle';
+    current_revision: number;
+    created_at: string;
+    updated_at: string;
+    coordinator: BoardCoordinatorRow;
+    executor: BoardExecutorRow;
+    ledger_totals: DiffTotals;
+    runs: BoardRevisionDetail[];
+}
+export interface PassboxBoardSnapshot {
+    prefs?: UiPreferences;
+    task_detail?: BoardTaskDetail;
+    generated_at: string;
+    focus_task_id: string | null;
+    default_codex_model: {
+        resolved_model: string | null;
+        model_source: ModelSource;
+        reasoning_effort: string | null;
+    };
+    summary: Required<TokenUsageSummary> & {
+        total_tasks: number;
+        running_tasks: number;
+        idle_tasks: number;
+        failed_or_interrupted_tasks: number;
+        total_duration_ms: number;
+        active_subagents: number;
+    };
+    tasks: BoardTaskItem[];
+}

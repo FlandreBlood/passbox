@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
+import { readTokenUsage } from '../token-usage.js';
 import { writeAtomicJson, writeAtomicText } from '../observability/fs-atomic.js';
 import { redactSensitiveText } from '../observability/redact.js';
 import { sanitizeActivityItem } from '../firewall/budgets.js';
@@ -248,9 +249,8 @@ export async function runNativeCodexTurn(input) {
         if (type === 'turn.completed') {
             recordActivity('turn', type, 'completed');
             turnCompleted = true;
-            if (ev.usage && typeof ev.usage === 'object') {
-                usage = ev.usage;
-            }
+            // Native turn.completed carries the latest cumulative token snapshot.
+            usage = readTokenUsage(ev.usage) ?? usage;
             return;
         }
         if (type === 'turn.failed') {
