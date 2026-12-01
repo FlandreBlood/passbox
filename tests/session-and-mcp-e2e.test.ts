@@ -159,6 +159,7 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
             counter_evidence: [],
           },
         },
+        { report: { status: 'completed' } },
       ],
     });
 
@@ -193,11 +194,43 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
         ['passbox_ui_snapshot', 'passbox_ui_prefs']
       );
 
+      const delegateSchema = toolsRes.tools.find((t: any) => t.name === 'passbox_delegate').inputSchema.properties;
+      for (const field of ['role', 'parent_task_id']) {
+        assert.equal(delegateSchema[field].type, 'string');
+        assert.equal(delegateSchema.contract.properties[field].type, 'string');
+      }
+
+      // Both public input forms reject explicit bad values before saving a task.
+      const fakeCredential = 'sk-' + 'a'.repeat(24);
+      const invalid: Array<[Record<string, unknown>, RegExp]> = [
+        [{ role: null }, /role must be a string/],
+        [{ role: 17 }, /role must be a string/],
+        [{ contract: { role: false } }, /role must be a string/],
+        [{ parent_task_id: null, contract: { parent_task_id: 'valid_parent' } }, /parent_task_id must be a string/],
+        [{ contract: { parent_task_id: [] } }, /parent_task_id must be a string/],
+        [{ parent_task_id: '../outside' }, /must be a task ID/],
+        [{ parent_task_id: fakeCredential }, /must not contain credentials/],
+        [{ parent_task_id: 'pb_public', contract: { parent_task_id: 'PASSWORD=fixture-value' } }, /must not contain credentials/],
+      ];
+      for (const [metadata, message] of invalid) {
+        const rejected = await client.callToolParsed('passbox_delegate', { objective: 'Invalid lineage', workspace: repoDir, ...metadata });
+        assert.equal(rejected.isError, true);
+        assert.match(rejected.data.message, message);
+        assert.ok(!rejected.rawText.includes(fakeCredential));
+        assert.doesNotMatch(rejected.rawText, /fixture-value/);
+      }
+      const tasksDir = path.join(dataDir, 'tasks');
+      assert.deepEqual(fs.existsSync(tasksDir) ? fs.readdirSync(tasksDir) : [], []);
+
       // Verify command writes a coverage-artifact.txt to test verify_side_effect_files attribution!
       const delegated = await client.callToolParsed('passbox_delegate', {
         objective: 'Fix greeting whitespace handling',
         workspace: repoDir,
+        role: '  implementation\n  specialist\t',
+        parent_task_id: ' \t ',
         contract: {
+          role: 'ignored sibling alias',
+          parent_task_id: ' pb_260101000000_ab12cd ',
           expected_files: ['src-app.ts', 'validator.ts'],
           invariants: [{ claim: 'Input is non-empty', evidence: 'caller.ts:10' }],
           verify_commands: [
@@ -215,6 +248,14 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
       assert.equal(delegated.isError, false);
       const taskId = delegated.data.task_id as string;
       assert.ok(taskId.startsWith('pb_'));
+      const role = 'implementation specialist';
+      assert.equal(delegated.data.role, role);
+      assert.equal(delegated.data.parent_task_id, 'pb_260101000000_ab12cd');
+      assert.equal(delegated.data.queued_steers_count, 0);
+      assert.deepEqual(delegated.data.queued_steers, []);
+      const persisted = JSON.parse(fs.readFileSync(path.join(dataDir, 'tasks', taskId, 'task.json'), 'utf8'));
+      assert.equal(persisted.role, role);
+      assert.equal(persisted.parent_task_id, delegated.data.parent_task_id);
 
       // Collect revision 1
       const c1 = await client.callToolParsed('passbox_collect', {
@@ -224,6 +265,12 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
       assert.equal(c1.isError, false);
       assert.ok(!c1.rawText.includes('SECRET_NATURAL_LANGUAGE_NARRATIVE_THAT_MUST_NOT_APPEAR_IN_COLLECT'));
       assert.equal(c1.data.revision, 1);
+      assert.equal(c1.data.role, role);
+      assert.equal(c1.data.parent_task_id, delegated.data.parent_task_id);
+      assert.equal(c1.data.execution_workspace, delegated.data.execution_workspace);
+      const initialPrompt = JSON.parse(fs.readFileSync(path.join(fakeStateDir, 'call-0.json'), 'utf8')).promptText;
+      const context = 'Collaboration context: role "implementation specialist" · parent task pb_260101000000_ab12cd.';
+      assert.ok(initialPrompt.split('\n').includes(context));
       assert.equal(c1.data.execution_status, 'succeeded');
       assert.equal(c1.data.reported_status, 'partial');
       assert.equal(c1.data.verification_status, 'passed');
@@ -236,6 +283,9 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
         since_revision: 1,
       });
       assert.equal(c1Repeat.data.unchanged, true);
+      assert.equal(c1Repeat.data.role, role);
+      assert.equal(c1Repeat.data.parent_task_id, delegated.data.parent_task_id);
+      assert.equal(c1Repeat.data.queued_steers_count, 0);
 
       // Simulate external user edit between Run 1 and Run 2 -> must be disclosed in external_drift_files!
       fs.writeFileSync(path.join(repoDir, 'external-note.txt'), 'edited by user outside passbox\n', 'utf8');
@@ -291,7 +341,38 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
 
       const call2Log = JSON.parse(fs.readFileSync(path.join(fakeStateDir, 'call-2.json'), 'utf8'));
       assert.equal(call2Log.isResume, false);
+      assert.ok(call2Log.promptText.split('\n').includes(context));
       assert.notEqual(call2Log.threadId, firstThreadId);
+
+      const child = await client.callToolParsed('passbox_delegate', {
+        objective: 'Review the published change',
+        workspace: repoDir,
+        role: '',
+        parent_task_id: taskId,
+        contract: {
+          parent_task_id: 'ignored_alias',
+          role: ' reviewer ' + '审'.repeat(30),
+          workspace_mode: 'worktree',
+        },
+      });
+      assert.equal(child.isError, false);
+      assert.equal(child.data.parent_task_id, taskId);
+      assert.ok(child.data.role.startsWith('reviewer 审'));
+      assert.ok(Buffer.byteLength(child.data.role) <= 64);
+      assert.notEqual(child.data.execution_workspace, delegated.data.execution_workspace);
+      assert.equal(fs.existsSync(path.join(child.data.execution_workspace, 'validator.ts')), true);
+      const childResult = await client.callToolParsed('passbox_collect', { task_id: child.data.task_id, wait_seconds: 15 });
+      assert.equal(childResult.data.role, child.data.role);
+      assert.equal(childResult.data.parent_task_id, taskId);
+      assert.equal(childResult.data.execution_workspace, child.data.execution_workspace);
+      const board = await client.request('tools/call', {
+        name: 'passbox_status', arguments: { task_id: child.data.task_id, include_board: true },
+      }).promise;
+      const boardChild = board.structuredContent.tasks.find((t: any) => t.task_id === child.data.task_id);
+      assert.equal(boardChild.role, child.data.role);
+      assert.equal(boardChild.parent_task_id, taskId);
+      assert.equal(boardChild.workspace_mode, 'worktree');
+      assert.equal(boardChild.execution_workspace, child.data.execution_workspace);
     } finally {
       await client.close();
       cleanup();
@@ -492,7 +573,7 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
     writeFakeScenario(fakeStateDir, {
       steps: [
         {
-          delay_ms: 900,
+          delay_ms: 1600,
           write_files: { 'a.ts': 'export const a = 1;\n' },
           report: { status: 'completed' },
         },
@@ -520,8 +601,8 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
 
       // 1. Concurrent same-workspace delegates over the same MCP connection must allow ONLY ONE!
       const [d1, d2] = await Promise.all([
-        client.callToolParsed('passbox_delegate', { objective: 'Writer 1', workspace: repoDir }),
-        client.callToolParsed('passbox_delegate', { objective: 'Writer 2', workspace: repoDir }),
+        client.callToolParsed('passbox_delegate', { objective: 'Writer 1', workspace: repoDir, role: '', parent_task_id: ' ' }),
+        client.callToolParsed('passbox_delegate', { objective: 'Writer 2', workspace: repoDir, contract: { role: ' ', parent_task_id: '' } }),
       ]);
       const successes = [d1, d2].filter((d) => !d.isError);
       const failures = [d1, d2].filter((d) => d.isError);
@@ -529,12 +610,14 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
       assert.equal(failures.length, 1, 'Second concurrent same-workspace delegate must be rejected');
       assert.match(failures[0].data.message, /already has an active running task/i);
 
+      assert.equal(successes[0].data.role, undefined);
+      assert.equal(successes[0].data.parent_task_id, undefined);
       const taskId = successes[0].data.task_id as string;
 
       // 2. Enqueue TWO mid-run steers -> both must execute in FIFO order (run_2 and run_3)
       const q1 = await client.callToolParsed('passbox_steer', {
         task_id: taskId,
-        instruction: 'Queued instruction 1: create b.ts',
+        instruction: 'Queued instruction 1: create b.ts\nAPI_KEY=fixture-only-secret ' + '😀'.repeat(55),
       });
       const q2 = await client.callToolParsed('passbox_steer', {
         task_id: taskId,
@@ -544,6 +627,27 @@ describe('M1-M6 End-to-End MCP Orchestration & Session Lifecycle', () => {
       assert.equal(q1.data.queue_position, 1);
       assert.equal(q2.data.action, 'queued');
       assert.equal(q2.data.queue_position, 2);
+      const collectPending = await client.callToolParsed('passbox_collect', {
+        task_id: taskId, since_revision: 0, wait_seconds: 0,
+      });
+      const snapshot = await client.request('tools/call', {
+        name: 'passbox_status', arguments: { task_id: taskId, include_board: true },
+      }).promise;
+      const task = snapshot.structuredContent.tasks.find((item: any) => item.task_id === taskId);
+      assert.equal(task.queued_steers_count, 2);
+      assert.equal(collectPending.data.queued_steers_count, 2);
+      assert.deepEqual(task.queued_steers, collectPending.data.queued_steers);
+      assert.equal(task.execution_workspace, successes[0].data.execution_workspace);
+      assert.equal(task.queued_steers[0].trust, 'untrusted_artifact_data');
+      assert.match(task.queued_steers[0].instruction_preview, /API_KEY=\[REDACTED\]/);
+      assert.equal(task.queued_steers[0].truncated, true);
+      assert.ok(Buffer.byteLength(task.queued_steers[0].instruction_preview) <= 112);
+      assert.equal(task.queued_steers[1].instruction_preview, 'Queued instruction 2: create c.ts');
+      assert.doesNotMatch(JSON.stringify(snapshot), /fixture-only-secret|\uFFFD/);
+      const status = await client.callToolWithFrameBytes('passbox_status', { task_id: taskId });
+      assert.ok(status.frameBytes <= 512);
+      assert.equal(status.data.queued_steer, true);
+      assert.equal(status.data.queued_steers, undefined);
 
       let latestRev = 0;
       for (let i = 0; i < 6 && latestRev < 3; i++) {

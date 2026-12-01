@@ -3,7 +3,7 @@ import { notify } from './bridge.js';
 import { renderTaskCard } from './fleet.js';
 import { buildFlowGraph, runNodeId } from './flow-graph.js';
 import { FlowStage } from './flow-stage.js';
-import { esc, formatCompactNum, formatDuration, isTaskAttention, phaseLabel } from './format.js';
+import { esc, formatCompactNum, formatDuration, isTaskAttention } from './format.js';
 import { renderInspector } from './inspector.js';
 import { I18N } from './i18n.js';
 import { state, t } from './state.js';
@@ -115,9 +115,7 @@ export function renderBoard(fromPoll = false) {
     controls('lang', ['zh', 'en'], ['中文', 'EN']) + '</div>');
   if (mounted === 'inline') {
     region('inline-status', sync);
-    region('mini-pipeline', tasks.slice(0, 3).map(task => '<div class="mini-run"><b>' + esc(task.title) + '</b><span class="mono">' +
-      esc([task.coordinator.agent, task.executor.resolved_model || 'Codex', phaseLabel(task.executor.phase)].join(' → ')) +
-      ' · rev-' + esc(task.current_revision) + '</span></div>').join('') || esc(empty));
+    region('mini-pipeline', tasks.slice(0, 3).map(task => renderTaskCard(task, true)).join('') || esc(empty));
     notifyInlineHeight();
     return;
   }

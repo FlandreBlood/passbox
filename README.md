@@ -1,14 +1,14 @@
 # Passbox
 
-[中文](#中文) · [English](#english)
+[中文](#中文) · [English](#english) · [架构设计 / Architecture](ARCHITECTURE.md)
 
 ## 中文
 
-Passbox 是一个 Antigravity 插件。在对话中输入 `/passbox`，Gemini 就可以把当前 Git 仓库里的任务交给本机 Codex CLI。你可以在状态面板跟进执行，查看 Git 差异和验证结果，或给 Codex 发一条引导继续处理。
+Passbox 是一个 Antigravity 插件。在对话里输入 `/passbox`，Gemini 就能把 Git 仓库里的工程任务交给本机 Codex CLI。你可以在看板上跟进执行、补充指令，并用 Git 差异、验证日志和 Codex 的报告验收结果。
 
 ### 安装
 
-准备 Node.js 20+、Git、Antigravity CLI（`agy`）以及已登录的 Codex CLI。
+准备 Node.js 20+、Git、Antigravity CLI（`agy`）和已登录的 Codex CLI。
 
 ```sh
 git clone https://github.com/FlandreBlood/passbox.git
@@ -21,83 +21,99 @@ agy plugin list
 
 ### 开始使用
 
-在 Antigravity 中打开目标 Git 仓库，然后在对话中输入：
+在 Antigravity 中打开目标 Git 仓库，在对话里输入一项具体任务。
 
 ```text
 /passbox 请给这个项目的命令行工具补充 --version，并验证它能打印当前版本。
 ```
 
-委托后可以在对话里的状态卡查看进度，也可以从 Antigravity 的侧边栏或全局入口打开 **Passbox**。执行结束后，对话会收到本轮变更、验证结果和 Codex 的报告。需要调整方向时，可以在面板提交**快捷引导**，让 Codex 在下一轮处理。
+1. **委托**。Gemini 把任务目标、工作区和验收条件交给 Passbox，Codex 在后台执行。
+2. **跟进**。在对话中查看状态卡，或从侧边栏和全局入口打开 **Passbox**。需要调整方向时，在详情里提交**快捷引导**。运行中的普通引导按提交顺序在后续轮次执行。
+3. **验收**。每轮结束后可查看从任务开始累计的变更、自指定修订以来的差异、Codex 报告，以及已配置的独立验证结果。可以按文件或日志分页读取完整证据。
 
-### 状态面板
+### 状态看板
 
-| 视图 | 可以做什么 |
+| 视图 | 用途 |
 | --- | --- |
-| 任务队列 | 浏览任务，筛选运行中和异常任务，切换当前任务。 |
-| 执行拓扑 | 查看当前任务的执行轮次和 Codex 子代理，也可以切换到全部任务总览。 |
-| 详情 | 切换执行轮次，查看发给 Codex 的提示词、实时事件、文件变更和独立验证结果。 |
+| 任务队列 | 筛选和切换任务，查看任务状态、协作角色和 Token 用量。 |
+| 执行拓扑 | 在**当前任务**中查看执行轮次、Codex 子代理和工具活动。切到**全部任务总览**可查看任务之间的委托与交接。 |
+| 详情 | 切换轮次，查看实际工作区、提示词、实时事件、文件差异、验证结果和待执行的引导。 |
 
-面板支持中英文切换。Codex 上报的 Token 用量可在任务、执行轮次和对应事件中查看，涵盖输入、缓存、输出和推理等已上报字段。提示词和日志片段的长度估算单独显示。
+看板支持中英文切换。Token 用量来自 Codex 上报的事件，可按任务、轮次和事件查看。提示词和日志片段的长度估算另有标记。
 
-### 一次典型委托
+### 架构概览
+
+Gemini 组织任务并验收，Codex 使用本机配置在指定 Git 工作区执行。Passbox 在两者之间管理后台进程、采集 Git 快照，并按轮次归档和返回证据。
 
 ```mermaid
 flowchart LR
-    chat["Antigravity · Gemini"] -->|"委托 / Delegate"| passbox["Passbox"]
-    passbox -->|"启动或续接 / Run or resume"| codex["Codex CLI"]
-    codex -->|"修改 / Edit"| repo["Git 仓库 / Git workspace"]
-    repo -->|"采集差异 / Capture diff"| passbox
-    passbox -->|"汇报结果 / Report results"| chat
+    gemini["Antigravity / Gemini"] <-->|"任务与结果 · Tasks and results"| passbox["Passbox MCP"]
+    passbox -->|"启动或续接 · Run or resume"| codex["Codex CLI"]
+    codex -->|"执行 · Work"| repo["Git workspace"]
+    repo -->|"Git 快照 · Git snapshots"| passbox
+    passbox <-->|"状态与引导 · Status and steering"| board["Passbox Board"]
 ```
 
-默认在原工作区执行，用 Git 快照记录变更。需要独立工作区时，可在任务约定中指定 `workspace_mode: "worktree"`。收集结果同时提供从任务开始累计的变更和自指定修订以来的差异。配置了 `verify_commands` 时，Passbox 会执行这些命令并记录验证结果。执行状态、Codex 自报和独立验证结果各有对应字段。
+- **工作区**。默认直接使用当前仓库。需要分开执行时，设置 `contract.workspace_mode: "worktree"`，Passbox 会用启动时的快照创建独立 worktree。
+- **任务和轮次**。一次委托生成一个任务。每次执行对应一轮，轮次结束后发布证据修订。引导可以续接原 Codex 会话，也可以在当前工作区开新会话。
+- **证据**。收集结果分别给出进程状态、Codex 自报和独立验证结果。看板用同一份任务和运行数据展示进度，完整产物按修订归档。
+
+[查看模块图、执行流程和证据格式](ARCHITECTURE.md)
 
 ## English
 
-Passbox is an Antigravity plugin that delegates work in a Git repository to your local Codex CLI. Invoke `/passbox` in chat to let Gemini hand off a task. Follow the run in the status board, review Git diffs and verification results, or steer Codex as it works.
+Passbox is an Antigravity plugin that lets Gemini delegate engineering tasks in a Git repository to your local Codex CLI. Use the status board to follow progress, send follow-up instructions, and review Git diffs, verification logs, and the Codex report.
 
 ### Install
 
-The [installation commands](#安装) use Node.js 20+, Git, the Antigravity CLI (`agy`), and a signed-in Codex CLI. The build produces the installable plugin at `dist/plugin-bundle/`.
+The [installation commands](#安装) use Node.js 20+, Git, the Antigravity CLI (`agy`), and a signed-in Codex CLI. Build the repository and install the plugin from `dist/plugin-bundle/`.
 
 ### Use Passbox
 
-Open the target Git repository in Antigravity and enter a task in chat:
+Open the target Git repository in Antigravity and enter a task in chat.
 
 ```text
 /passbox Add a --version option to this project's CLI and verify that it prints the current version.
 ```
 
-Follow the inline status card or open **Passbox** from the sidebar or global entry point. When the run finishes, chat receives the changes, verification results, and Codex's report. Use **Quick steer** in the board to send instructions for the next run.
+1. **Delegate.** Gemini hands the objective, workspace, and acceptance criteria to Passbox. Codex runs in the background.
+2. **Follow progress.** Use the inline status card or open **Passbox** from the sidebar or global entry point. Use **Quick steer** to send updated instructions. Instructions sent during a run are queued in order for follow-up runs by default.
+3. **Review results.** Read the changes since the task began, the delta since a chosen revision, the Codex report, and any configured verification results. Fetch complete diffs and logs by file or artifact as needed.
 
 ### Status board
 
 | View | What you can do |
 | --- | --- |
-| Tasks | Browse tasks, filter for active runs or issues, and select a task. |
-| Flow | Inspect the selected task's runs and Codex subagents, or switch to the all-tasks overview. |
-| Inspector | Switch runs and inspect the Codex prompt, live events, changed files, and independent verification results. |
+| Tasks | Filter and select tasks. See status, collaboration roles, and token usage. |
+| Flow | Inspect a task's runs, Codex subagents, and tool activity. Switch to the all-tasks overview to see delegation and handoffs. |
+| Inspector | Switch runs and review the execution workspace, prompt, live events, file changes, verification, and queued instructions. |
 
-The board supports English and Chinese. It shows token usage reported by Codex on tasks, runs, and events, with input, cache, output, and reasoning counts where available. Length estimates for displayed prompts and log excerpts are labeled separately.
+The board supports English and Chinese. It shows Codex-reported token usage by task, run, and event. Estimates for displayed prompts and log excerpts have their own labels.
 
-Passbox runs in the current workspace by default and captures changes with Git snapshots. Set `workspace_mode: "worktree"` in the task contract to use a separate worktree. Collect returns both the full change ledger and the delta since the requested revision. Passbox runs any configured `verify_commands` and tracks execution status, Codex's report, and independent verification in separate fields.
+### Architecture overview
+
+Gemini coordinates the task and reviews the result. Codex executes in the chosen Git workspace using its local configuration. Passbox manages the background worker, captures Git snapshots, and publishes evidence at the end of each run.
+
+Passbox uses the current Git workspace by default. Set `contract.workspace_mode` to `worktree` to start in a separate worktree created from the initial snapshot. Follow-up instructions can resume a Codex thread or start a fresh one in the same execution workspace. Each evidence revision records process status, the Codex report, and independent verification results.
+
+[Architecture diagram and design details](ARCHITECTURE.md)
 
 ## MCP 工具 / MCP tools
 
 | Tool | 用途 / Purpose |
 | --- | --- |
-| `passbox_delegate` | 接受任务目标和 Git 仓库绝对路径，启动后台运行。 / Start a background run from an objective and an absolute Git workspace path. |
-| `passbox_collect` | 等待修订并收集差异、验证结果和报告。 / Wait for a revision and collect diffs, verification results, and the report. |
-| `passbox_status` | 查询任务状态或打开面板。 / Read task status or open the board. |
-| `passbox_steer` | 续接 Codex 会话，可选重置上下文。 / Resume the Codex session, optionally with fresh context. |
+| `passbox_delegate` | 按任务目标和 Git 仓库绝对路径启动后台执行。 / Start a background run from an objective and an absolute Git workspace path. |
+| `passbox_collect` | 等待下一份证据修订，或读取已有修订。 / Wait for a new evidence revision or read an existing one. |
+| `passbox_status` | 查询状态或打开看板。 / Read task status or open the board. |
+| `passbox_steer` | 补充指令，续接原会话或开启新会话。 / Send instructions and resume the thread or start a fresh one. |
 | `passbox_recall` | 分页读取归档的差异、日志和报告。 / Page through archived diffs, logs, and reports. |
-| `passbox_cancel` | 结束正在运行的任务，保留已采集的证据。 / Stop an active run and keep the evidence already captured. |
+| `passbox_cancel` | 停止执行并保留工作区结果和证据。 / Stop an active run and retain workspace changes and evidence. |
 
-`passbox_collect` 默认等待 600 秒，可通过 `wait_seconds` 请求最多 1,800 秒。 / Collect waits for 600 seconds by default and accepts up to 1,800 seconds via `wait_seconds`.
+`passbox_collect` 默认等待 600 秒，`wait_seconds` 最多可设为 1,800 秒。 / Collect waits for 600 seconds by default and accepts up to 1,800 seconds via `wait_seconds`.
 
 ## 开发 / Development
 
-界面源码在 `ui/`，MCP 服务和执行逻辑在 `src/`。构建会生成 `assets/board.html`、`dist/` 和独立插件包。 / The board source lives in `ui/`, and the MCP server and runtime in `src/`. The build generates `assets/board.html`, `dist/`, and the standalone plugin bundle.
+MCP 服务与执行逻辑位于 `src/`，看板源码位于 `ui/`。 / The runtime lives in `src/` and the board in `ui/`.
 
 ```sh
 npm ci
@@ -106,6 +122,6 @@ npm test
 npm run validate:plugin
 ```
 
-`npm test` 会先构建，再用模拟 Codex CLI 运行测试。`npm run validate:plugin` 使用 `agy` 校验插件清单和构建后的插件包。 / Tests build the plugin and run with a mock Codex CLI. Plugin validation uses `agy` to check the manifest and built bundle.
+`npm test` 先构建运行时和插件包，再用模拟 Codex CLI 和临时 Git 仓库运行测试。`npm run validate:plugin` 用 `agy` 校验清单和构建好的插件包。 / The test suite builds the plugin and runs against a mock Codex CLI and temporary Git repositories. Plugin validation checks the manifest and built bundle with `agy`.
 
-[工具协议 / Tool protocol](skills/passbox/references/protocol.md) · [架构 / Architecture](ARCHITECTURE.md) · [MIT License](LICENSE)
+[工具协议 / Tool protocol](skills/passbox/references/protocol.md) · [架构设计 / Architecture](ARCHITECTURE.md) · [MIT License](LICENSE)

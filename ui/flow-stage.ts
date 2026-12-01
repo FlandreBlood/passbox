@@ -1,6 +1,6 @@
 import { NODE_HEIGHT, NODE_WIDTH, type FlowGraph, type FlowNode } from './flow-graph.js';
-import { esc, formatCompactNum, formatMeasuredUsage } from './format.js';
-import { t } from './state.js';
+import { esc, execStatusBadge, formatCompactNum, formatMeasuredUsage, reportedStatusBadge, verifyStatusBadge } from './format.js';
+import { state, t } from './state.js';
 
 const svgNS = 'http://www.w3.org/2000/svg';
 function clipped(text: string, cells: number) {
@@ -16,24 +16,32 @@ function clipped(text: string, cells: number) {
 
 function nodeMarkup(n: FlowNode, measured: string) {
   const statuses = n.outcomes && [
-    ['EXEC', n.outcomes.execution_status], ['SELF', n.outcomes.reported_status], ['VERIFY', n.outcomes.verification_status],
+    ['EXEC', n.outcomes.execution_status, execStatusBadge(n.outcomes.execution_status).text],
+    ['SELF', n.outcomes.reported_status, reportedStatusBadge(n.outcomes.reported_status).text],
+    ['VERIFY', n.outcomes.verification_status, verifyStatusBadge(n.outcomes.verification_status).text],
   ];
-  const badges = statuses?.map(([label, value], i) => {
+  const badges = statuses?.map(([label, value, localized], i) => {
     const x = 12 + i * 65;
     return `<g class="outcome outcome-${esc(value)}"><rect x="${x}" y="70" width="62" height="29" rx="4"/>
-      <text x="${x + 5}" y="81" class="badge-key">${label}</text><text x="${x + 5}" y="94">${esc(value)}</text></g>`;
+      <text x="${x + 5}" y="81" class="badge-key">${label}</text><circle class="outcome-led" cx="${x + 54}" cy="78" r="2"/><text x="${x + 5}" y="94">${esc(state.lang === 'zh' ? clipped(localized, 10) : value)}</text></g>`;
   }).join('') ?? '';
   const kinds = t('eventKinds') as Record<string, string>;
-  const kind = n.kind === 'subagent' ? t('agents') : kinds[n.kind] ?? n.kind.replace('_', ' ');
+  const nodeKinds: Record<string, string> = {
+    subagent: t('agents'), coordinator: t('coordRole'), snapshot: t('wsSnapshot'),
+    worktree: t('wsWorktree'), run: t('run'), firewall: t('evidenceFirewall'),
+  };
+  const kind = nodeKinds[n.kind] ?? kinds[n.kind] ?? n.kind.replace('_', ' ');
+  const label = n.kind === 'firewall' ? t('evidenceFirewall') : n.label;
+  const detail = n.kind === 'firewall' ? t('evidenceAxes') : n.detail;
   const usage = n.usage;
   const tokenLabel = usage?.input_tokens !== undefined && usage.output_tokens !== undefined
     ? formatCompactNum(usage.input_tokens + usage.output_tokens) + ' tok' : usage && clipped(formatMeasuredUsage(usage), 18);
-  return `<title>${esc([n.label, n.detail, measured, ...(statuses?.map(s => s.join(' ')) ?? [])].filter(Boolean).join('\n'))}</title>
+  return `<title>${esc([label, detail, measured, ...(statuses?.map(([key, , localized]) => key + ' ' + localized) ?? [])].filter(Boolean).join('\n'))}</title>
     <rect class="node-box" width="${NODE_WIDTH}" height="${NODE_HEIGHT}" rx="9"/>
-    <circle class="node-led" cx="16" cy="18" r="3.5"/><text class="node-kind" x="26" y="21">${esc(kind.toUpperCase())}</text>
+    <circle class="node-led" cx="16" cy="18" r="3.5"/><text class="node-kind" x="26" y="21">${esc(clipped(kind.toUpperCase(), measured ? 16 : 26))}</text>
     ${measured ? `<text class="node-detail" text-anchor="end" x="${NODE_WIDTH - 12}" y="21">${esc(tokenLabel)}</text>` : ''}
-    <text class="node-title" x="12" y="43">${esc(clipped(n.label, 23))}</text>
-    <text class="node-detail" x="12" y="62">${esc(clipped(n.detail, 34))}</text>${badges}`;
+    <text class="node-title" x="12" y="43">${esc(clipped(label, 23))}</text>
+    <text class="node-detail" x="12" y="62">${esc(clipped(detail, 34))}</text>${badges}`;
 }
 
 export class FlowStage {
@@ -147,6 +155,11 @@ export class FlowStage {
         (e.active ? `<path class="signal" d="${path}"/>` : '') +
         (e.label ? `<text class="edge-label" x="${mx + 8}" y="${my + 4}">${esc(e.label)}</text>` : '');
       group(JSON.stringify([a.id, b.id]), this.edges, markup);
+    }
+    for (const lane of ['subagents', 'operations'] as const) {
+      const first = graph.nodes.find(node => node.lane === lane);
+      if (first) group('lane/' + lane, this.nodes,
+        `<text class="flow-lane" x="${first.x}" y="${first.y - 9}">${esc(t(lane === 'subagents' ? 'nativeSubagents' : 'nativeOperations'))}</text>`);
     }
     for (const n of graph.nodes) {
       const measured = n.usage ? t('tokMeasured') + ' · ' + formatMeasuredUsage(n.usage, false) : '';

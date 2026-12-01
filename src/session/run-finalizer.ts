@@ -561,6 +561,8 @@ export async function finalizeRunAndPublishRevision(
         contract: task.contract,
         instruction: queued.instruction,
         resumeThreadId,
+        role: task.role,
+        parent_task_id: task.parent_task_id,
         changedFilesFromBaseline: ledgerDiff.files.map((f) => f.path),
       });
 
@@ -640,6 +642,8 @@ export function buildFollowUpRunPrompt(params: {
   instruction: string;
   resumeThreadId: string | null;
   changedFilesFromBaseline: string[];
+  role?: TaskRecord['role'];
+  parent_task_id?: TaskRecord['parent_task_id'];
 }): string {
   if (params.resumeThreadId) {
     return buildResumeSteerPrompt(params.instruction);
@@ -647,6 +651,8 @@ export function buildFollowUpRunPrompt(params: {
   return buildInitialDelegationPrompt({
     objective: params.objective,
     contract: params.contract,
+    role: params.role,
+    parent_task_id: params.parent_task_id,
     resetInstruction: params.instruction,
     existingChangedFiles: params.changedFilesFromBaseline,
   });

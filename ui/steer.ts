@@ -1,4 +1,5 @@
 import { callTool } from './bridge.js';
+import { esc } from './format.js';
 import { state, t } from './state.js';
 
 type Draft = { instruction: string; reset: boolean };
@@ -25,6 +26,16 @@ export function syncSteer(taskId: string | null) {
     reset().checked = saved ? saved.reset : false;
   }
   form.hidden = !owner;
+  const task = state.board?.tasks.find(item => item.task_id === owner);
+  const count = task?.queued_steers_count ?? task?.coordinator.queued_steers_count ?? 0;
+  const previews = task?.queued_steers ?? [];
+  const queue = document.getElementById('steer-queue')!;
+  const queueHtml = '<div class="queue-count"><span>' + esc(t('steerQueue')) + '</span><b class="mono">' + count + '</b></div>' +
+    (previews.length ? '<ol>' + previews.map(item => '<li><span class="chip">' +
+      esc(t(item.reset_context ? 'resetContext' : 'queueReady')) + '</span><span dir="auto">' +
+      esc(item.instruction_preview) + (item.truncated ? '…' : '') + '</span></li>').join('') + '</ol>' : '') +
+    (count > previews.length ? '<div class="queue-more">' + esc(t('queueMore')) + ' +' + (count - previews.length) + '</div>' : '');
+  if (queue.innerHTML !== queueHtml) queue.innerHTML = queueHtml;
   const result = owner && feedback.get(owner);
   document.getElementById('steer-feedback')!.textContent = result ? t(result) : '';
   (document.getElementById('steer-send') as HTMLButtonElement).disabled = !state.connected || result === 'steerSending';

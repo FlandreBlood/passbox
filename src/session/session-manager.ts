@@ -5,7 +5,7 @@ import { deriveTaskTitle } from './task-title.js';
 import { readLiveStream, RunTelemetryReader, type LiveStream } from './live-stream.js';
 import { readTokenUsage, sumTokenUsage } from '../token-usage.js';
 import { redactArgv } from '../observability/redact.js';
-import { boundActivitySummary, truncateUtf8ByBytes } from '../firewall/budgets.js';
+import { boundActivitySummary, summarizeQueuedSteers, truncateUtf8ByBytes } from '../firewall/budgets.js';
 import { resolveEvidenceFileLink, resolveWorkspaceFileLink } from './board-links.js';
 import type {
   BoardCoordinatorRow, BoardExecutorRow, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, PassboxBoardSnapshot,
@@ -72,6 +72,22 @@ function makeTaskId(): string {
     .replace(/[-:TZ.]/g, '')
     .slice(2, 14);
   return `pb_${stamp}_${randomUUID().replace(/-/g, '').slice(0, 6)}`;
+}
+
+function readTaskLineage(roleInput: unknown, parentInput: unknown) {
+  if (roleInput !== undefined && typeof roleInput !== 'string') throw new Error('role must be a string.');
+  if (parentInput !== undefined && typeof parentInput !== 'string') throw new Error('parent_task_id must be a string.');
+  const role = roleInput && truncateUtf8ByBytes(
+    redactSensitiveText(roleInput).replace(/[\s\p{Cc}]+/gu, ' ').trim(), 64
+  ).text.trimEnd();
+  const parentTaskId = parentInput?.trim();
+  if (parentTaskId && redactSensitiveText(parentTaskId) !== parentTaskId) {
+    throw new Error('parent_task_id must not contain credentials.');
+  }
+  if (parentTaskId && !/^[a-zA-Z0-9_-]{1,64}$/.test(parentTaskId)) {
+    throw new Error('parent_task_id must be a task ID of up to 64 letters, digits, underscores or hyphens.');
+  }
+  return { ...(role && { role }), ...(parentTaskId && { parent_task_id: parentTaskId }) };
 }
 
 function validateTaskContract(raw?: TaskContract): TaskContract {
@@ -350,6 +366,8 @@ export class SessionManager {
 
   async delegate(params: {
     title?: string;
+    role?: unknown;
+    parent_task_id?: unknown;
     objective: string;
     workspace: string;
     contract?: TaskContract;
@@ -364,6 +382,10 @@ export class SessionManager {
     revision: 0;
     workspace_mode: 'snapshot' | 'worktree';
     execution_workspace: string;
+    role?: string;
+    parent_task_id?: string;
+    queued_steers: [];
+    queued_steers_count: 0;
     model: string | null;
     model_source: ModelSource;
     reasoning_effort: string | null;
@@ -371,8 +393,12 @@ export class SessionManager {
     if (!params.objective || typeof params.objective !== 'string' || !params.objective.trim()) {
       throw new Error('`objective` is required and must be a non-empty string.');
     }
-    const repoRoot = resolveGitWorkspaceRoot(params.workspace);
     const contract = validateTaskContract(params.contract);
+    const lineage = {
+      ...readTaskLineage(params.contract?.role, params.contract?.parent_task_id),
+      ...readTaskLineage(params.role, params.parent_task_id),
+    };
+    const repoRoot = resolveGitWorkspaceRoot(params.workspace);
     const requestedModel = validateModelIdentifier(params.model);
     const requestedEffort = validateReasoningEffort(params.reasoningEffort);
     const caller = sanitizeCallerMetadata(params.caller);
@@ -388,6 +414,7 @@ export class SessionManager {
     const prompt = buildInitialDelegationPrompt({
       objective: params.objective,
       contract,
+      ...lineage,
     });
 
     const { executionWorkspace, spec } = await withDirectoryLockAsync(
@@ -454,6 +481,7 @@ export class SessionManager {
         };
 
         const taskRecord: TaskRecord = {
+          ...lineage,
           task_id: taskId,
           title: deriveTaskTitle(params.objective, params.title),
           objective: params.objective.trim(),
@@ -505,7 +533,10 @@ export class SessionManager {
       state: 'running',
       revision: 0,
       workspace_mode: workspaceMode,
-      execution_workspace: executionWorkspace,
+      execution_workspace: redactSensitiveText(executionWorkspace),
+      ...lineage,
+      queued_steers: [],
+      queued_steers_count: 0,
       model: previewModel.resolvedModel,
       model_source: previewModel.modelSource,
       reasoning_effort: previewModel.reasoningEffort,
@@ -856,6 +887,8 @@ export class SessionManager {
           contract: t.contract,
           instruction: params.instruction.trim(),
           resumeThreadId,
+          role: t.role,
+          parent_task_id: t.parent_task_id,
           changedFilesFromBaseline: ledgerSoFar.files.map((f) => f.path),
         });
 
@@ -1174,11 +1207,8 @@ export class SessionManager {
     const boardTasks: BoardTaskItem[] = selected.map(({ task, activeRun }) => {
       const coordFile = this.archive.readCoordinatorActivity(task.task_id);
       const caller = coordFile?.caller ?? task.caller ?? null;
-      const queuedCount = Array.isArray(task.queued_steers)
-        ? task.queued_steers.length
-        : task.queued_steer
-          ? 1
-          : 0;
+      const queue = summarizeQueuedSteers(task);
+      const queuedCount = queue.queued_steers_count;
 
       const isCollectingNow = Boolean(
         task.state === 'running' &&
@@ -1400,12 +1430,17 @@ export class SessionManager {
         net_lines: 0,
       };
 
+      const executionWorkspace = redactSensitiveText(task.execution_workspace);
       return {
         task_id: task.task_id,
         title,
+        role: task.role,
+        parent_task_id: task.parent_task_id,
+        ...queue,
+        execution_workspace: executionWorkspace,
         usage: taskUsage.get(task.task_id),
         objective: redactSensitiveText(task.objective).slice(0, 500),
-        workspace: redactSensitiveText(task.execution_workspace),
+        workspace: executionWorkspace,
         workspace_name: redactSensitiveText(path.basename(task.repo_root || task.execution_workspace) || task.execution_workspace),
         workspace_mode: task.workspace_mode,
         state: task.state,

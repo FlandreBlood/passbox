@@ -1,15 +1,21 @@
-import type { TaskContract } from '../types.js';
+import type { TaskContract, TaskLineage } from '../types.js';
 
 export function buildInitialDelegationPrompt(params: {
   objective: string;
   contract: TaskContract;
   resetInstruction?: string;
   existingChangedFiles?: string[];
-}): string {
+} & TaskLineage): string {
   const { objective, contract, resetInstruction, existingChangedFiles } = params;
   const sections: string[] = [];
 
   sections.push(`# Task Objective\n${objective.trim()}`);
+
+  const lineage = [
+    params.role && 'role ' + JSON.stringify(params.role),
+    params.parent_task_id && 'parent task ' + params.parent_task_id,
+  ].filter(Boolean);
+  if (lineage.length) sections.push('Collaboration context: ' + lineage.join(' · ') + '.');
 
   const contractLines: string[] = [];
   if (contract.expected_files && contract.expected_files.length > 0) {

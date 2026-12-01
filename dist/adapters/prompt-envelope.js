@@ -2,6 +2,12 @@ export function buildInitialDelegationPrompt(params) {
     const { objective, contract, resetInstruction, existingChangedFiles } = params;
     const sections = [];
     sections.push(`# Task Objective\n${objective.trim()}`);
+    const lineage = [
+        params.role && 'role ' + JSON.stringify(params.role),
+        params.parent_task_id && 'parent task ' + params.parent_task_id,
+    ].filter(Boolean);
+    if (lineage.length)
+        sections.push('Collaboration context: ' + lineage.join(' · ') + '.');
     const contractLines = [];
     if (contract.expected_files && contract.expected_files.length > 0) {
         contractLines.push(`Expected files (non-restrictive orientation hints; read or edit other files if evidence warrants):\n` +

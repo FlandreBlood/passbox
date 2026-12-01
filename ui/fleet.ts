@@ -2,7 +2,7 @@ import type { BoardTaskItem } from '../src/types.js';
 import { state, t } from './state.js';
 import { esc, bridgeBadgeInfo, exitBadgeClass, formatClock, formatDuration, isTaskAttention, measuredTokenBadge, phaseLabel, taskUsage } from './format.js';
 
-export function renderTaskCard(task: BoardTaskItem) {
+export function renderTaskCard(task: BoardTaskItem, inline = false) {
   const isRunning = task.state === 'running';
   const isAttn = isTaskAttention(task);
   const selected = state.selectedTaskId === task.task_id;
@@ -12,7 +12,7 @@ export function renderTaskCard(task: BoardTaskItem) {
   const cardCls =
     'task-card' +
     (isRunning ? ' is-running' : isAttn ? ' is-attention' : '') +
-    (selected ? ' selected' : '');
+    (selected && !inline ? ' selected' : '') + (inline ? ' mini-run inline-task' : '');
 
   const lt = task.ledger_totals || { files_changed: 0, insertions: 0, deletions: 0 };
   const diffHtml =
@@ -46,8 +46,8 @@ export function renderTaskCard(task: BoardTaskItem) {
       : exec.duration_ms;
 
   return (
-    '<article tabindex="0" data-action="select-task" data-task="' + esc(task.task_id) + '" class="' +
-    cardCls +
+    '<article ' + (inline ? '' : 'tabindex="0" data-action="select-task" data-task="' + esc(task.task_id) + '" ') +
+    'class="' + cardCls +
     '" data-task-card="' +
     esc(task.task_id) +
     '">' +
@@ -58,7 +58,7 @@ export function renderTaskCard(task: BoardTaskItem) {
     esc(task.title || task.objective) +
     '</div></div>' +
     '<div class="head-right">' +
-    diffHtml +
+    diffHtml + (task.role ? '<span class="role-tag task-role" title="' + esc(task.role) + '">' + esc(task.role) + '</span>' : '') +
     '</div></div>' +
     '<div class="agent-lanes">' +
     '<div class="agent-row">' +
@@ -71,7 +71,7 @@ export function renderTaskCard(task: BoardTaskItem) {
     '</div>' +
     '<div class="agent-row">' +
     '<div class="role-cell">' +
-    '<span class="role-tag exec">' + esc(t('execRole')) + '</span>' +
+    '<span class="role-tag exec">↓ ' + esc(t('execRole')) + '</span>' +
     '<span class="model-label mono" title="' + esc(codexModelText) + '">' + esc(codexModelText) + '</span>' +
     '</div>' +
     '<div class="status-cell"><span class="chip ' + execBadgeCls + '">' + esc(execBadgeText) + '</span></div>' +
@@ -83,11 +83,12 @@ export function renderTaskCard(task: BoardTaskItem) {
       ? '<div class="card-ticker" title="' + esc(exec.last_event) + '">▸ ' + esc(exec.last_event) + '</div>'
       : '') +
     '<div class="card-foot">' +
-    '<span class="card-foot-meta"><span>' + esc(task.workspace_name) + '</span><span>·</span><span>' +
+    '<span class="card-foot-meta"><span title="' + esc(task.execution_workspace || task.workspace) + '">' + esc(task.workspace_name) + '</span><span>·</span><span>' +
     esc(task.workspace_mode === 'worktree' ? t('wsWorktree') : t('wsSnapshot')) + '</span><span>·</span><span class="mono">rev-' +
     esc(task.current_revision) + '</span></span>' +
+    (task.parent_task_id ? '<span class="mono lineage-ref" title="' + esc(t('parentTask')) + '">↳ ' + esc(task.parent_task_id) + '</span>' : '') +
     (usage ? measuredTokenBadge(usage) : '<span class="mono" title="' + esc(t('tokUnavailable')) + '">— tok</span>') +
-    '<span class="chip mono clickable" data-action="copy-id" data-copy="' + esc(task.task_id) + '">' + esc(task.task_id) + '</span>' +
+    '<button type="button" class="chip mono clickable" data-action="copy-id" data-copy="' + esc(task.task_id) + '">' + esc(task.task_id) + '</button>' +
     '</div>' +
     '</article>'
   );

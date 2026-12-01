@@ -1,4 +1,4 @@
-import type { BudgetOptions, RunActivityItem } from '../types.js';
+import type { BudgetOptions, QueuedSteerPreview, RunActivityItem, TaskRecord } from '../types.js';
 export interface ResolvedBudgets {
     statusBytes: number;
     summaryBytes: number;
@@ -9,6 +9,10 @@ export interface ResolvedBudgets {
 }
 export declare const DEFAULT_BUDGETS: ResolvedBudgets;
 export declare function resolveBudgets(opts?: BudgetOptions): ResolvedBudgets;
+export declare function summarizeQueuedSteers(task: Pick<TaskRecord, 'queued_steers' | 'queued_steer'>): {
+    queued_steers_count: number;
+    queued_steers: QueuedSteerPreview[];
+};
 export declare function utf8ByteLength(text: string): number;
 /**
  * Maximum JSON-RPC 2.0 MCP envelope overhead around `content[0].text`:

@@ -8,9 +8,11 @@ import {
   boundActivitySummary,
   sanitizeActivityItem,
   EvidenceFirewall,
+  resolveBudgets,
   mcpWireSerializedBytes,
   utf8ByteLength,
 } from '../src/firewall/index.js';
+import { summarizeQueuedSteers } from '../src/firewall/budgets.js';
 import { ArchiveStore } from '../src/observability/index.js';
 import { createTempGitRepo } from './helpers/temp-git.js';
 import { captureWorkspaceSnapshot, computeTreeDiff } from '../src/evidence/index.js';
@@ -18,6 +20,39 @@ import type { ChangedFileEntry, TaskRecord } from '../src/types.js';
 import type { PassboxBoardSnapshot } from '../src/session/index.js';
 
 describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
+  it('restores larger budget overrides within the existing hard ceiling', () => {
+    assert.deepEqual(resolveBudgets(), DEFAULT_BUDGETS);
+    assert.deepEqual(resolveBudgets({
+      status_bytes: 4000, summary_bytes: 40_000, preview_bytes: 50_000,
+      preview_lines: 3000, recall_bytes: 50_000, hard_max_bytes: 60_000,
+    }), {
+      statusBytes: 512, summaryBytes: 32_256, previewBytes: 30_720,
+      previewLines: 2000, recallBytes: 32_768, hardMaxBytes: 32_768,
+    });
+  });
+
+  it('bounds queue previews by count and bytes and reads legacy single-slot queues', () => {
+    const queued = { instruction: 'Inspect\nAPI_KEY=fixture-credential ' + '中😀'.repeat(50),
+      queued_at: '2026-10-01T12:00:00.000Z', reset_context: false };
+    const legacy = summarizeQueuedSteers({ queued_steer: queued });
+    assert.equal(legacy.queued_steers_count, 1);
+    assert.equal(legacy.queued_steers[0].truncated, true);
+    assert.match(legacy.queued_steers[0].instruction_preview, /^Inspect API_KEY=\[REDACTED\]/);
+    assert.doesNotMatch(JSON.stringify(legacy), /fixture-credential|\uFFFD/);
+    assert.ok(Buffer.byteLength(legacy.queued_steers[0].instruction_preview) <= 112);
+    const multiple = summarizeQueuedSteers({
+      queued_steer: queued,
+      queued_steers: Array.from({ length: 9 }, (_, i) => ({
+        ...queued, instruction: 'Instruction ' + (i + 1), reset_context: i === 4,
+      })),
+    });
+    assert.equal(multiple.queued_steers_count, 9);
+    assert.equal(multiple.queued_steers.length, 5);
+    assert.equal(multiple.queued_steers[0].instruction_preview, 'Instruction 1');
+    assert.equal(multiple.queued_steers[4].instruction_preview, 'Instruction 5');
+    assert.equal(multiple.queued_steers[4].reset_context, true);
+  });
+
   it('redacts activity labels, keeps the newest whole events and accumulates omitted counts', () => {
     const at = '2026-11-27T01:02:03.000Z';
     const activity = { at, kind: 'command', status: 'started' } as const;
@@ -131,7 +166,7 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
     }
   });
 
-  it('enforces strict byte caps on status (<=512B), collect (<=32KiB & <=300 lines), errors, and multi-byte UTF-8 recall pages (<=8KiB)', () => {
+  it('enforces strict byte caps on status (<=512B), collect (<=32KiB & defaults to 300 lines), errors, and multi-byte UTF-8 recall pages (<=8KiB)', () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'passbox-fw-'));
     try {
       const archive = new ArchiveStore(dataDir);
@@ -173,6 +208,7 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
         },
       ];
 
+      const longPaths = Array.from({ length: 10 }, (_, i) => 'src/' + '目录'.repeat(50) + i + '.ts');
       const published = archive.publishImmutableRevision({
         taskId,
         runId: 'run_1',
@@ -193,12 +229,12 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
           baseline_tree_oid: '0'.repeat(40),
           execution_status: 'succeeded',
           reported_status: 'completed',
-          verification_status: 'passed',
+          verification_status: 'failed',
           ledger_totals: { files_changed: 2, insertions: 650, deletions: 0, net_lines: 650 },
           ledger_files: files,
           delta_totals: { files_changed: 2, insertions: 650, deletions: 0, net_lines: 650 },
           delta_files: files,
-          unexpected_files: [],
+          unexpected_files: longPaths,
           guard_signals: {
             try_catch_added: 0,
             nullish_or_type_guards_added: 0,
@@ -206,18 +242,16 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
             early_guard_returns_added: 0,
             note: 'heuristic',
           },
-          external_drift_files: [],
-          verify_side_effect_files: [],
-          verify_results: [
-            {
-              index: 0,
-              argv: ['npm', 'test'],
-              exit_code: 0,
-              timed_out: false,
-              duration_ms: 420,
-              output_excerpt: 'ok',
-            },
-          ],
+          external_drift_files: longPaths,
+          verify_side_effect_files: longPaths,
+          verify_results: Array.from({ length: 8 }, (_, index) => ({
+            index,
+            argv: [index === 6 ? 'C:\\long\\path\\'.repeat(12) + 'check.exe' : 'npm', 'test'],
+            exit_code: index === 6 ? 1 : 0,
+            timed_out: index === 7,
+            duration_ms: 420,
+            output_excerpt: 'result ' + index,
+          })),
           unverified_blockers: [],
           unverified_counter_evidence: [{ claim: 'Upstream allows empty string', evidence: 'src/a.ts:12' }],
           native_events: [],
@@ -268,6 +302,14 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
       });
       assert.ok(utf8ByteLength(collectJson) <= DEFAULT_BUDGETS.hardMaxBytes);
       const collectObj = JSON.parse(collectJson) as Record<string, any>;
+      assert.ok(utf8ByteLength(JSON.stringify(collectObj.observations)) <= DEFAULT_BUDGETS.summaryBytes);
+      const { diff_preview, verify_commands, verify_commands_total, verify_commands_omitted_count } = collectObj.artifacts;
+      assert.ok(utf8ByteLength(JSON.stringify({
+        diff_preview, verify_commands, verify_commands_total, verify_commands_omitted_count,
+      })) <= DEFAULT_BUDGETS.previewBytes);
+      assert.equal(verify_commands_total, 8);
+      assert.equal(verify_commands_omitted_count, 3);
+      assert.deepEqual(verify_commands.filter((v: any) => v.exit_code !== 0 || v.timed_out).map((v: any) => v.index), [6, 7]);
       assert.equal(collectObj.artifacts.trust, 'untrusted_artifact_data');
       assert.equal(collectObj.unverified_claims.verified, false);
       assert.ok(!collectObj.artifacts.diff_preview.includes('package-lock.json'));
@@ -275,6 +317,55 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
       assert.equal(collectObj.artifacts.omitted_files[0].omit_reason, 'lockfile');
       assert.ok(collectObj.artifacts.diff_lines_shown <= DEFAULT_BUDGETS.previewLines);
       assert.equal(collectObj.artifacts.diff_truncated, true);
+
+      const collect = (budget: NonNullable<Parameters<typeof firewall.formatCollectResponse>[0]['budget']>) =>
+        JSON.parse(firewall.formatCollectResponse({ task: fakeTask, activeRun: null, waitedMs: 0, budget }));
+      const expanded = collect({ summary_bytes: 6400, preview_bytes: 22500, preview_lines: 1000 });
+      assert.ok(utf8ByteLength(JSON.stringify(expanded.observations)) > DEFAULT_BUDGETS.summaryBytes);
+      assert.ok(utf8ByteLength(expanded.artifacts.diff_preview) > DEFAULT_BUDGETS.previewBytes);
+      for (const budget of [{ summary_bytes: 512, preview_bytes: 512 }, { summary_bytes: 3600 }]) {
+        const bounded = collect(budget);
+        for (const key of ['unexpected_files', 'external_drift_files', 'verify_side_effect_files']) {
+          const shown = bounded.observations[key]?.length ?? 0;
+          assert.ok(shown < longPaths.length);
+          assert.equal(bounded.observations[key + '_omitted_count'], longPaths.length - shown);
+        }
+        assert.equal(bounded.artifacts.verify_commands_total, 8);
+        assert.equal(bounded.artifacts.verify_commands_omitted_count, 8 - bounded.artifacts.verify_commands.length);
+        assert.ok(bounded.artifacts.verify_commands.some((v: any) => v.index === 6));
+        assert.equal(bounded.artifacts.recall_ids.logs, published.recall_ids.logs);
+      }
+      assert.equal(collect({ summary_bytes: 512 }).observations.unexpected_files?.length ?? 0, 0);
+
+      const queuedTask = { ...fakeTask, execution_workspace: '/repo/' + '中'.repeat(1200),
+        queued_steers: Array.from({ length: 5 }, () => ({
+          instruction: 'confirm ' + '😀'.repeat(60), reset_context: false, queued_at: fakeTask.created_at,
+        })) };
+      const strippedFirst = firewall.formatCollectResponse({
+        task: { ...queuedTask, current_revision: 0, execution_workspace: '/repo' }, activeRun: null,
+        sinceRevision: 0, budget: { hard_max_bytes: 1024 }, waitedMs: 0,
+      });
+      assert.equal(JSON.parse(strippedFirst).execution_workspace, '/repo');
+      for (const scenario of [
+        { revision: 0, sinceRevision: 0, states: ['running', 'missing', 'not_run'] },
+        { revision: 1, sinceRevision: 1, states: ['succeeded', 'completed', 'failed'] },
+        { revision: 1, sinceRevision: 0, states: ['succeeded', 'completed', 'failed'] },
+      ]) {
+        const text = firewall.formatCollectResponse({
+          task: { ...queuedTask, current_revision: scenario.revision }, activeRun: null,
+          sinceRevision: scenario.sinceRevision, budget: { hard_max_bytes: 1024 }, waitedMs: 0,
+        });
+        const result = JSON.parse(text);
+        assert.ok(mcpWireSerializedBytes(text) <= 1024);
+        assert.deepEqual([result.execution_status, result.reported_status, result.verification_status], scenario.states);
+        assert.equal(result.queued_steers_count, 5);
+        assert.equal(result.queued_steers_omitted, true);
+        assert.equal(result.queued_steers, undefined);
+        if (scenario.revision === 1 && scenario.sinceRevision === 0) {
+          assert.equal(result.artifacts.verify_commands_omitted_count, 8);
+          assert.equal(result.artifacts.recall_ids.logs, published.recall_ids.logs);
+        }
+      }
 
       // 3. Repeat collect with since_revision=1 returns unchanged=true without repeating diff
       const unchangedJson = firewall.formatCollectResponse({
@@ -450,17 +541,15 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
       }
       assert.equal(reassembled, `${traceLines}\n`);
 
-      // Max 32 KiB recall over dense JSONL must fit <= 32768 bytes INCLUDING full JSON-RPC envelope
+      // A larger request uses more than the default page while respecting the hard ceiling.
       const maxInner = firewall.formatRecallResponse(published.recall_ids.raw_trace, undefined, 32768);
       const maxRpcFrame = `${JSON.stringify({
         jsonrpc: '2.0',
         id: 43,
         result: { content: [{ type: 'text', text: maxInner }] },
       })}\n`;
-      assert.ok(
-        utf8ByteLength(maxRpcFrame) <= DEFAULT_BUDGETS.hardMaxBytes,
-        `max recall RPC frame ${utf8ByteLength(maxRpcFrame)} exceeded 32768 bytes`
-      );
+      assert.ok(utf8ByteLength(maxRpcFrame) > DEFAULT_BUDGETS.recallBytes);
+      assert.ok(utf8ByteLength(maxRpcFrame) <= DEFAULT_BUDGETS.hardMaxBytes);
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }

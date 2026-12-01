@@ -18,6 +18,22 @@ export function resolveBudgets(opts) {
         hardMaxBytes,
     };
 }
+export function summarizeQueuedSteers(task) {
+    const queue = task.queued_steers ?? (task.queued_steer ? [task.queued_steer] : []);
+    return {
+        queued_steers_count: queue.length,
+        queued_steers: queue.slice(0, 5).map(steer => {
+            const instruction = redactSensitiveText(steer.instruction).replace(/[\s\p{Cc}]+/gu, ' ').trim();
+            const preview = truncateUtf8ByBytes(instruction, 112);
+            return {
+                trust: 'untrusted_artifact_data',
+                instruction_preview: preview.text,
+                reset_context: steer.reset_context,
+                truncated: preview.truncated,
+            };
+        }),
+    };
+}
 export function utf8ByteLength(text) {
     return Buffer.byteLength(text, 'utf8');
 }

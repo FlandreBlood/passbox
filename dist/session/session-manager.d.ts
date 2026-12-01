@@ -20,6 +20,8 @@ export declare class SessionManager {
     private ensureWorkspaceAvailableForWrite;
     delegate(params: {
         title?: string;
+        role?: unknown;
+        parent_task_id?: unknown;
         objective: string;
         workspace: string;
         contract?: TaskContract;
@@ -34,6 +36,10 @@ export declare class SessionManager {
         revision: 0;
         workspace_mode: 'snapshot' | 'worktree';
         execution_workspace: string;
+        role?: string;
+        parent_task_id?: string;
+        queued_steers: [];
+        queued_steers_count: 0;
         model: string | null;
         model_source: ModelSource;
         reasoning_effort: string | null;

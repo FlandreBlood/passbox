@@ -12,7 +12,7 @@
   <template id="pane-template">
     <header class="topbar">
       <div class="topbar-main">
-        <div class="brand"><span class="brand-icon" aria-hidden="true">PB</span><h1 data-label="boardTitle"></h1><span id="sync-state" class="live-pill"></span></div>
+        <div class="brand"><span class="brand-icon" aria-hidden="true"></span><h1 data-label="boardTitle"></h1><span id="sync-state" class="live-pill"></span></div>
         <div class="topbar-actions"><span id="default-model" class="default-model-chip mono"></span><div id="view-actions"></div></div>
       </div>
       <div id="global-metrics" class="metrics"></div>
@@ -20,13 +20,13 @@
     </header>
     <main id="workbench" class="workbench" data-tab="tasks">
       <section class="master" data-scroll="master">
-        <div class="panel-heading"><h2>Task Fleet</h2><span id="fleet-count" class="mono"></span></div>
+        <div class="panel-heading"><h2 data-label="taskFleet">Task Fleet</h2><span id="fleet-count" class="mono"></span></div>
         <div id="fleet-filters" class="filter-tabs"></div>
         <div id="task-list" class="task-list"></div>
         <div id="fleet-empty"></div>
       </section>
       <section id="stage-host" class="stage">
-        <div class="panel-heading"><h2>Agent Flow</h2><div id="scope-controls" class="seg-group"></div></div>
+        <div class="panel-heading"><h2 data-label="agentFlow">Agent Flow</h2><div id="scope-controls" class="seg-group"></div></div>
         <svg id="flow-canvas" role="group" aria-label="Agent Flow" xmlns="http://www.w3.org/2000/svg">
           <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8z"/></marker></defs>
           <g data-world=""><g data-edges=""></g><g data-nodes=""></g></g>
@@ -35,22 +35,24 @@
         <div class="stage-toolbar"><span id="flow-caption"></span><div id="camera-controls"></div></div>
       </section>
       <section id="inspector-scroll" class="inspector" data-scroll="inspector">
-        <div class="panel-heading"><h2>Inspector</h2></div>
+        <div class="panel-heading"><h2 data-label="inspector">Inspector</h2></div>
         <div id="inspector-head"></div>
+        <div id="inspector-hero"></div>
         <form id="steer-form" class="steer" hidden>
           <div class="steer-heading"><label for="steer-instruction" data-label="steer"></label><output id="steer-feedback" role="status"></output></div>
+          <div id="steer-queue" class="steer-queue"></div>
           <textarea id="steer-instruction" name="instruction" required rows="2" data-placeholder="instruction"></textarea>
           <div class="steer-actions"><label><input id="steer-reset" type="checkbox" name="reset_context" /> <span data-label="resetContext"></span></label><button id="steer-send" type="submit" data-label="sendSteer"></button></div>
         </form>
         <div class="detail-drawer">
-          <div id="inspector-hero"></div><div id="inspector-prompt"></div><div id="inspector-stream"></div>
+          <div id="inspector-prompt"></div><div id="inspector-stream"></div>
           <div id="inspector-findings"></div><div id="inspector-activities"></div>
         </div>
       </section>
     </main>
   </template>
   <template id="inline-template">
-    <article class="inline-board"><header class="inline-head"><strong>Passbox</strong><span class="live-pill" id="inline-status"></span><div id="view-actions"></div></header>
+    <article class="inline-board"><header class="inline-head"><strong class="brand"><span class="brand-icon" aria-hidden="true"></span>Passbox</strong><span class="live-pill" id="inline-status"></span><div id="view-actions"></div></header>
       <div id="mini-pipeline"></div></article>
   </template>
   <script>/* BOARD_JS */</script>

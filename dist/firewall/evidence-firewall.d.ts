@@ -29,10 +29,11 @@ export declare class EvidenceFirewall {
         waitedMs: number;
     }): string;
     private buildObservationsObject;
+    private summarizeObservations;
     private buildFilteredPreviewPatch;
     /**
      * Paginates an immutable Recall artifact while guaranteeing the final wire-serialized
-     * MCP JSON-RPC response never exceeds `limitBytes` (default 8 KiB, max 32 KiB) and
+     * MCP JSON-RPC response never exceeds `limitBytes` (default 8 KiB, up to 32 KiB) and
      * advances `next_cursor` by the exact UTF-8 byte count actually returned.
      */
     formatRecallResponse(recallId: string, cursor?: string, limitBytes?: number): string;

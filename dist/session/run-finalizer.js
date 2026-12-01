@@ -411,6 +411,8 @@ export async function finalizeRunAndPublishRevision(params) {
                 contract: task.contract,
                 instruction: queued.instruction,
                 resumeThreadId,
+                role: task.role,
+                parent_task_id: task.parent_task_id,
                 changedFilesFromBaseline: ledgerDiff.files.map((f) => f.path),
             });
             const nextRunPaths = archive.runPaths(taskId, nextRunId);
@@ -487,6 +489,8 @@ export function buildFollowUpRunPrompt(params) {
     return buildInitialDelegationPrompt({
         objective: params.objective,
         contract: params.contract,
+        role: params.role,
+        parent_task_id: params.parent_task_id,
         resetInstruction: params.instruction,
         existingChangedFiles: params.changedFilesFromBaseline,
     });

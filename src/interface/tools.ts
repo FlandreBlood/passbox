@@ -36,6 +36,11 @@ const CALLER_SCHEMA_PROPERTY = {
   },
 } as const;
 
+const TASK_LINEAGE_PROPERTIES = {
+  role: { type: 'string', description: '可选协作角色。Optional collaboration role, e.g. reviewer.' },
+  parent_task_id: { type: 'string', description: '可选上游任务 ID。Optional upstream Passbox task ID.' },
+} as const;
+
 export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'passbox_delegate',
@@ -55,6 +60,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
       required: ['objective', 'workspace'],
       properties: {
+        ...TASK_LINEAGE_PROPERTIES,
         title: { type: 'string', description: '简短任务标题。Short human-readable task title.' },
         objective: {
           type: 'string',
@@ -82,6 +88,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
           additionalProperties: false,
           description: '可选最小任务契约。Optional minimal task contract.',
           properties: {
+            ...TASK_LINEAGE_PROPERTIES,
             workspace_mode: {
               type: 'string',
               enum: ['snapshot', 'worktree'],
@@ -270,7 +277,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
           type: 'integer',
           minimum: 1024,
           maximum: 32768,
-          description: '本页最大序列化响应字节数（默认 8192）。Maximum serialized response bytes for this page (default 8192).',
+          description: '本页最大序列化响应字节数，默认 8192，最高 32768。Maximum serialized page size in bytes, default 8192, capped at 32768.',
         },
       },
     },
@@ -349,6 +356,8 @@ export class PassboxToolDispatcher {
             title: typeof rawArgs.title === 'string' ? rawArgs.title : undefined,
             objective: String(rawArgs.objective ?? ''),
             workspace: String(rawArgs.workspace ?? ''),
+            role: rawArgs.role,
+            parent_task_id: rawArgs.parent_task_id,
             contract: rawArgs.contract as TaskContract | undefined,
             model: typeof rawArgs.model === 'string' ? rawArgs.model : undefined,
             reasoningEffort:

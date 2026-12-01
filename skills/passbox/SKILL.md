@@ -1,7 +1,7 @@
 ---
 name: passbox
 description: >-
-  跨 Harness 编排工作流（通过 /passbox 显式调用）：在上下文隔离、确定性 Git 快照证据采集与选择性引导下，将完整工程任务委托给原生 Codex CLI，并支持双行多智能体实时状态面板。
+  跨 Harness 编排工作流（通过 /passbox 显式调用）：在上下文隔离、确定性 Git 快照证据采集与选择性引导下，将完整工程任务委托给原生 Codex CLI，并支持多智能体实时状态面板。
   Explicit cross-harness orchestration workflow delegating cohesive engineering tasks to native Codex CLI with context isolation, deterministic Git snapshot evidence, selective steering, and a live bilingual status board.
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 # Passbox (`/passbox`) — 中英双语协作指南 / Bilingual Guide
 
 使用 Passbox 让 Gemini 与原生 OpenAI Codex CLI 协作：保持上下文隔离、确定性 Git 证据校验，完整保留两端原生能力，并通过 Passbox 状态面板实时观测双端运行进度。  
-Use Passbox to collaborate with OpenAI Codex while preserving context isolation, deterministic evidence verification, native capabilities, and live two-row status visibility.
+Use Passbox to collaborate with OpenAI Codex while preserving context isolation, deterministic evidence verification, native capabilities, and a live status board.
 
 ## 语言跟随 / Language Matching
 
@@ -35,6 +35,8 @@ Use Passbox to collaborate with OpenAI Codex while preserving context isolation,
 1. **委托任务 (`passbox_delegate`)**
    - `workspace` 必须传入目标 Git 仓库的**绝对路径**（不支持相对路径）。
    - 可用 `title` 为看板指定简短任务名称，省略时从目标自动提取。填写清晰的 `objective`，按需附带 `contract`（`expected_files`、`invariants` 含 `file:line` 依据、`acceptance`、结构化 `verify_commands` `argv`）。
+   - **角色与交接 / Role and handoff**：用顶层可选 `role` 标明责任（如 `implementer` / `reviewer`），用 `parent_task_id` 指向上游委托返回的任务 ID。主代理可用同一父任务串联扇出，也可在实现修订可用后开一个审查任务，附上修订、证据位置和应审工作区。需要并行写入时使用各自的 `worktree`。
+   - For fan-out, link each worker to the lead task. For a review handoff, send the published revision, evidence references, and workspace the reviewer should inspect. Use separate worktrees for parallel writers.
    - **模型与推理强度（可选）**：仅当用户明确指定要使用的 Codex 模型或推理强度时，才传入 `model`（如 `"gpt-5.4"`）与 `reasoning_effort`（`"minimal" | "low" | "medium" | "high" | "xhigh"`）；未指定时省略这两个字段，让 Codex 自动继承 `~/.codex/config.toml` 或 CLI 默认配置。
    - **主代理标识（推荐传入 `caller`）**：传入 `caller: { agent: "Antigravity", model: "<当前主代理人类可读模型名>" }`，以便 Passbox 状态面板第一行准确显示主代理模型名。
    - `passbox_delegate` 返回后会自动挂载内嵌实时状态卡（用户也可从右侧边栏 `+` 菜单或左侧栏打开 **Passbox** 面板，支持中文/EN 一键切换）。
@@ -48,6 +50,7 @@ Use Passbox to collaborate with OpenAI Codex while preserving context isolation,
    - 若 `verify_commands` 全绿且 Diff 符合契约：优先结合 `diff_preview`、按需的 `file.recall_id` 及关键风险路径抽查完成验收，不要把所有改过的文件从头逐行重读一遍。
    - 发现具体缺口或需要纠正方向时，积极使用普通续会话（`passbox_steer`，`reset_context: false`），提供简洁反证与目标行为由 Codex 收口（也可按需传入 `model` / `reasoning_effort` 调整模型），不必亲自接手重写。
    - 仅当旧会话上下文反复强化错误假设时，再使用 `reset_context: true`：停止旧运行并归档旧线程，在保留代码与历史修订的前提下开启新 Codex 线程。
+   - 看板引导区按 FIFO 显示待处理预览和总数。提交后以返回的 `action` 判断已启动或排队。The Inspector shows pending previews in FIFO order. Use `action` to distinguish started from queued.
    - 需要中止执行时调用 `passbox_cancel({ task_id })`，已产生的代码与证据仍会保留。
 
 详细契约字段、证据防火墙语义与干预决策树，请参阅 [references/protocol.md](references/protocol.md)。

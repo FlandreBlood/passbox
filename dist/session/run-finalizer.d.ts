@@ -66,4 +66,6 @@ export declare function buildFollowUpRunPrompt(params: {
     instruction: string;
     resumeThreadId: string | null;
     changedFilesFromBaseline: string[];
+    role?: TaskRecord['role'];
+    parent_task_id?: TaskRecord['parent_task_id'];
 }): string;

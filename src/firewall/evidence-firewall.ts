@@ -17,15 +17,16 @@ import {
   mcpWireSerializedBytes,
   resolveBudgets,
   serializeWithinBudget,
+  summarizeQueuedSteers,
   truncateByBytesAndLines,
   truncateUtf8ByBytes,
   utf8ByteLength,
 } from './budgets.js';
 
-function compactFileList(
-  files: ChangedFileEntry[],
+function compactFileList<T>(
+  files: T[],
   maxItems: number
-): { items: ChangedFileEntry[]; omittedCount: number } {
+): { items: T[]; omittedCount: number } {
   if (files.length <= maxItems) {
     return { items: files, omittedCount: 0 };
   }
@@ -361,6 +362,40 @@ export class EvidenceFirewall {
     const { task, activeRun, sinceRevision, budget, waitedMs } = params;
     const budgets = resolveBudgets(budget);
 
+    const metadata = {
+      role: task.role,
+      parent_task_id: task.parent_task_id,
+      execution_workspace: redactSensitiveText(task.execution_workspace),
+      ...summarizeQueuedSteers(task),
+    };
+
+    const serializeCollect = (
+      payload: Record<string, unknown>,
+      reduce?: (payload: Record<string, unknown>, cap: number) => Record<string, unknown>,
+      compactArtifacts?: Record<string, unknown>
+    ) => serializeWithinBudget(payload, budgets.hardMaxBytes, (_actual, cap) => {
+      const { queued_steers, ...rest } = payload;
+      const queueOmitted = metadata.queued_steers.length > 0;
+      const withoutPreviews = queueOmitted ? { ...rest, queued_steers_omitted: true } : payload;
+      const fits = (value: Record<string, unknown>) => mcpWireSerializedBytes(JSON.stringify(value)) <= cap;
+      if (queueOmitted && fits(withoutPreviews)) return withoutPreviews;
+      const reduced = reduce?.(withoutPreviews, cap);
+      if (reduced && fits(reduced)) return reduced;
+      return {
+        task_id: task.task_id,
+        revision: task.current_revision,
+        state: task.state,
+        unchanged: payload.unchanged,
+        execution_status: payload.execution_status,
+        reported_status: payload.reported_status,
+        verification_status: payload.verification_status,
+        queued_steers_count: metadata.queued_steers_count,
+        ...(queueOmitted && { queued_steers_omitted: true }),
+        ...(compactArtifacts && { artifacts: compactArtifacts }),
+        budget_clamped: true,
+      };
+    });
+
     // Case 1: No revision has been published yet (first run still running)
     if (task.current_revision === 0) {
       const modelInfo = resolveEffectiveCodexModel({
@@ -369,6 +404,7 @@ export class EvidenceFirewall {
         threadId: activeRun?.thread_id ?? task.active_thread_id,
       });
       const payload: Record<string, unknown> = {
+        ...metadata,
         task_id: task.task_id,
         state: task.state,
         revision: 0,
@@ -387,7 +423,7 @@ export class EvidenceFirewall {
         unchanged: sinceRevision === 0,
         note: 'Initial run is still in progress; call passbox_collect again to wait for revision 1.',
       };
-      return serializeWithinBudget(payload, budgets.hardMaxBytes, () => payload);
+      return serializeCollect(payload);
     }
 
     const latestMeta = this.archive.readRevisionMetadata(task.task_id, task.current_revision);
@@ -422,6 +458,7 @@ export class EvidenceFirewall {
     // Case 2: Caller already holds current_revision -> return compact unchanged response
     if (sinceRevision !== undefined && sinceRevision >= task.current_revision) {
       const unchangedPayload: Record<string, unknown> = {
+        ...metadata,
         unchanged: true,
         task_id: task.task_id,
         state: task.state,
@@ -445,7 +482,7 @@ export class EvidenceFirewall {
         model_source: activeRun?.model_source ?? resolvedModelInfo.modelSource,
         recall_ids: latestMeta.recall_ids,
       };
-      return serializeWithinBudget(unchangedPayload, budgets.hardMaxBytes, () => unchangedPayload);
+      return serializeCollect(unchangedPayload);
     }
 
     // Case 3: Compute requested incremental view (sinceRevision -> current_revision)
@@ -549,43 +586,55 @@ export class EvidenceFirewall {
           f.recall_id ?? extraRecallIds.range_diff ?? latestMeta.recall_ids.diff,
       }));
 
-    // Bound observations summary within summaryBytes (~2 KiB target)
-    let fileCap = 20;
-    let observations = this.buildObservationsObject(
-      latestMeta,
-      effectiveSince,
-      deltaTotals,
-      deltaFiles,
-      fileCap,
-      extraSnapshotNotes
-    );
-    while (utf8ByteLength(JSON.stringify(observations)) > budgets.summaryBytes && fileCap > 3) {
-      fileCap = Math.max(3, Math.floor(fileCap / 2));
-      observations = this.buildObservationsObject(
-        latestMeta,
-        effectiveSince,
-        deltaTotals,
-        deltaFiles,
-        fileCap,
-        extraSnapshotNotes
-      );
-    }
-
-    // Bound diff + verify preview within previewBytes / previewLines (12 KiB / 300 lines)
-    const boundedDiff = truncateByBytesAndLines(
-      rawPreviewSource,
-      Math.max(512, budgets.previewBytes - 1024),
-      budgets.previewLines
+    const observations = this.buildObservationsObject(
+      latestMeta, effectiveSince, deltaTotals, deltaFiles, budgets.summaryBytes, extraSnapshotNotes
     );
 
-    const verifySummaries = latestMeta.verify_results.map((v) => ({
-      index: v.index,
-      argv: v.argv.slice(0, 8),
-      exit_code: v.exit_code,
-      timed_out: v.timed_out,
-      duration_ms: v.duration_ms,
-      output_excerpt: truncateUtf8ByBytes(v.output_excerpt, 600).text,
+    const { verify_results: verifyResults } = latestMeta;
+    const unsuccessful = (v: RevisionMetadata['verify_results'][number]) => v.exit_code !== 0 || v.timed_out;
+    const verifyCandidates = [...verifyResults].sort((a, b) => Number(unsuccessful(b)) - Number(unsuccessful(a)));
+    const verifySummaries: typeof verifyResults = [];
+    const verificationCounts = (shown: number) => shown < verifyResults.length ? {
+      verify_commands_total: verifyResults.length,
+      verify_commands_omitted_count: verifyResults.length - shown,
+    } : {};
+    const previewSize = (diff: string, commands = verifySummaries) => utf8ByteLength(JSON.stringify({
+      diff_preview: diff, verify_commands: commands, ...verificationCounts(commands.length),
     }));
+    let diffLineBudget = budgets.previewLines;
+    for (const v of verifyCandidates) {
+      if (verifySummaries.length === 5) break;
+      const output = truncateByBytesAndLines(v.output_excerpt, 600, Math.min(16, diffLineBudget));
+      const summary = {
+        index: v.index,
+        argv: v.argv.slice(0, 8).map(arg => truncateUtf8ByBytes(arg, 256).text),
+        exit_code: v.exit_code,
+        timed_out: v.timed_out,
+        duration_ms: v.duration_ms,
+        output_excerpt: output.text,
+      };
+      if (previewSize('', [...verifySummaries, summary]) <= budgets.previewBytes / 2) {
+        verifySummaries.push(summary);
+        diffLineBudget -= output.keptLines;
+        continue;
+      }
+      const compact = {
+        ...summary,
+        argv: summary.argv.slice(0, 1).map(arg => truncateUtf8ByBytes(arg, 48).text),
+        output_excerpt: '',
+      };
+      // Allow the first failed check to use the preview budget when its summary cannot fit in half.
+      const compactLimit = !verifySummaries.length && unsuccessful(v) ? budgets.previewBytes : budgets.previewBytes / 2;
+      if (previewSize('', [...verifySummaries, compact]) <= compactLimit) verifySummaries.push(compact);
+    }
+    verifySummaries.sort((a, b) => a.index - b.index);
+    let diffByteBudget = budgets.previewBytes - previewSize('');
+    let boundedDiff = truncateByBytesAndLines(rawPreviewSource, diffByteBudget, diffLineBudget);
+    // JSON escaping can expand the preview beyond its raw UTF-8 length.
+    while (previewSize(boundedDiff.text) > budgets.previewBytes && diffByteBudget > 0) {
+      diffByteBudget = Math.floor(diffByteBudget * 0.75);
+      boundedDiff = truncateByBytesAndLines(rawPreviewSource, diffByteBudget, diffLineBudget);
+    }
 
     const diffPreviewUsedBytes = utf8ByteLength(boundedDiff.text);
     const isZeroDiff = diffPreviewUsedBytes === 0;
@@ -612,7 +661,7 @@ export class EvidenceFirewall {
       state: task.state,
       ...(activeRun ? { active_run_id: activeRun.run_id, active_run_phase: activeRun.phase } : {}),
       workspace_mode: task.workspace_mode,
-      execution_workspace: task.execution_workspace,
+      ...metadata,
       revision: task.current_revision,
       since_revision: effectiveSince,
       waited_ms: waitedMs,
@@ -636,18 +685,25 @@ export class EvidenceFirewall {
         diff_lines_total: boundedDiff.totalLines,
         omitted_files: omittedFiles.slice(0, 20),
         omitted_files_total: omittedFiles.length,
-        verify_commands: verifySummaries.slice(0, 5),
+        verify_commands: verifySummaries,
+        ...verificationCounts(verifySummaries.length),
         recall_ids: combinedRecallIds,
       },
       unverified_claims: unverifiedClaims,
     };
 
     // Enforce global hard ceiling (32 KiB wire-serialized default)
-    return serializeWithinBudget(fullPayload, budgets.hardMaxBytes, (_actual, cap) => {
+    const compactArtifacts = {
+      trust: 'untrusted_artifact_data',
+      diff_truncated: true,
+      ...verificationCounts(0),
+      recall_ids: { logs: combinedRecallIds.logs },
+    };
+    return serializeCollect(fullPayload, (payload, cap) => {
       const tighterDiff = truncateByBytesAndLines(
-        rawPreviewSource,
-        Math.max(512, Math.floor(cap * 0.25)),
-        60
+        boundedDiff.text,
+        Math.floor(cap * 0.25),
+        Math.min(budgets.previewLines, 60)
       );
       const tighterClaims = buildBoundedClaims({
         latestMeta,
@@ -657,26 +713,17 @@ export class EvidenceFirewall {
         maxEvidenceBytes: 160,
       });
       return {
-        ...fullPayload,
+        ...payload,
         budget_clamped: true,
-        observations: this.buildObservationsObject(
-          latestMeta,
-          effectiveSince,
-          deltaTotals,
-          deltaFiles,
-          5,
-          extraSnapshotNotes
-        ),
         artifacts: {
-          trust: 'untrusted_artifact_data',
+          ...compactArtifacts,
           diff_preview: tighterDiff.text,
-          diff_truncated: true,
           omitted_files_total: omittedFiles.length,
           recall_ids: combinedRecallIds,
         },
         unverified_claims: tighterClaims,
       };
-    });
+    }, compactArtifacts);
   }
 
   private buildObservationsObject(
@@ -684,12 +731,43 @@ export class EvidenceFirewall {
     sinceRevision: number,
     deltaTotals: RevisionMetadata['delta_totals'],
     deltaFiles: ChangedFileEntry[],
-    maxFiles: number,
-    extraSnapshotNotes: string[] = []
+    maxBytes: number,
+    extraSnapshotNotes: string[]
   ): Record<string, unknown> {
+    const notes = [...latestMeta.snapshot_notes, ...extraSnapshotNotes];
+    for (const maxFiles of [20, 10, 5, 3, 1, 0]) {
+      const summary = this.summarizeObservations(latestMeta, sinceRevision, deltaTotals, deltaFiles, maxFiles, notes);
+      if (utf8ByteLength(JSON.stringify(summary)) <= maxBytes) return summary;
+    }
+    const totals = { truncated: true, ...this.summarizeObservations(latestMeta, sinceRevision, deltaTotals, deltaFiles, 0, [], true) };
+    if (utf8ByteLength(JSON.stringify(totals)) <= maxBytes) return totals;
+    return {
+      truncated: true,
+      unexpected_files_omitted_count: latestMeta.unexpected_files.length,
+      external_drift_files_omitted_count: latestMeta.external_drift_files.length,
+      verify_side_effect_files_omitted_count: latestMeta.verify_side_effect_files.length,
+    };
+  }
+
+  private summarizeObservations(
+    latestMeta: RevisionMetadata,
+    sinceRevision: number,
+    deltaTotals: RevisionMetadata['delta_totals'],
+    deltaFiles: ChangedFileEntry[],
+    maxFiles: number,
+    notes: string[],
+    totalsOnly = false
+  ): Record<string, unknown> {
+    const lists = Object.fromEntries((['unexpected_files', 'external_drift_files', 'verify_side_effect_files'] as const)
+      .flatMap(key => {
+        const { items, omittedCount } = compactFileList(latestMeta[key], maxFiles);
+        const kept: Array<[string, string[] | number]> = [];
+        if (!totalsOnly && (key === 'unexpected_files' || items.length || omittedCount)) kept.push([key, items]);
+        if (omittedCount) kept.push([key + '_omitted_count', omittedCount]);
+        return kept;
+      }));
     const ledgerCompact = compactFileList(latestMeta.ledger_files, maxFiles);
     const deltaCompact = compactFileList(deltaFiles, maxFiles);
-    const notes = [...latestMeta.snapshot_notes, ...extraSnapshotNotes];
     return {
       ledger_t0_to_current: {
         totals: latestMeta.ledger_totals,
@@ -703,23 +781,19 @@ export class EvidenceFirewall {
         files: deltaCompact.items,
         ...(deltaCompact.omittedCount > 0 ? { files_omitted_count: deltaCompact.omittedCount } : {}),
       },
-      unexpected_files: latestMeta.unexpected_files.slice(0, maxFiles),
-      guard_signals: latestMeta.guard_signals,
-      ...(latestMeta.external_drift_files.length > 0
-        ? { external_drift_files: latestMeta.external_drift_files.slice(0, maxFiles) }
-        : {}),
-      ...(latestMeta.verify_side_effect_files.length > 0
-        ? { verify_side_effect_files: latestMeta.verify_side_effect_files.slice(0, maxFiles) }
-        : {}),
-      ...(latestMeta.verify_side_effect_files.length > 0 && latestMeta.exec_delta_totals
-        ? {
-            exec_delta_before_verify: {
-              totals: latestMeta.exec_delta_totals,
-              files: compactFileList(latestMeta.exec_delta_files ?? [], maxFiles).items,
-            },
-          }
-        : {}),
-      ...(notes.length > 0 ? { snapshot_notes: notes.slice(0, 4) } : {}),
+      ...lists,
+      ...(totalsOnly ? {} : {
+        guard_signals: latestMeta.guard_signals,
+        ...(latestMeta.verify_side_effect_files.length > 0 && latestMeta.exec_delta_totals
+          ? {
+              exec_delta_before_verify: {
+                totals: latestMeta.exec_delta_totals,
+                files: compactFileList(latestMeta.exec_delta_files ?? [], maxFiles).items,
+              },
+            }
+          : {}),
+        ...(notes.length > 0 ? { snapshot_notes: notes.slice(0, 4) } : {}),
+      }),
     };
   }
 
@@ -751,7 +825,7 @@ export class EvidenceFirewall {
 
   /**
    * Paginates an immutable Recall artifact while guaranteeing the final wire-serialized
-   * MCP JSON-RPC response never exceeds `limitBytes` (default 8 KiB, max 32 KiB) and
+   * MCP JSON-RPC response never exceeds `limitBytes` (default 8 KiB, up to 32 KiB) and
    * advances `next_cursor` by the exact UTF-8 byte count actually returned.
    */
   formatRecallResponse(recallId: string, cursor?: string, limitBytes?: number): string {

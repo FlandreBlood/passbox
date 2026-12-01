@@ -4,12 +4,21 @@
 
 | Tool | 参数 / Arguments | 行为说明 / Behavior |
 |---|---|---|
-| `passbox_delegate` | `objective`, `workspace`, `model?`, `reasoning_effort?`, `caller?`, `contract?` | 不改动 `.git/index` 采集 `T0` Git 快照，无弹窗启动独立后台 Codex 运行并立即返回 `task_id`、`run_id` 与生效模型信息；自动在对话挂载实时状态卡。`workspace` 必须为绝对路径。 |
+| `passbox_delegate` | `objective`, `workspace`, `role?`, `parent_task_id?`, `model?`, `reasoning_effort?`, `caller?`, `contract?` | 不改动 `.git/index` 采集 `T0` Git 快照，无弹窗启动独立后台 Codex 运行并立即返回 `task_id`、`run_id` 与生效模型信息；自动在对话挂载实时状态卡。`workspace` 必须为绝对路径。 |
 | `passbox_collect` | `task_id`, `since_revision?`, `wait_seconds?`, `budget?` | 事件等待执行完成（默认 `600s`，上限 `1800s`，等待窗口超时绝不终止后台运行；支持标准 `_meta.progressToken` 进度通知），返回 `T0 -> Tk` 总账、`since_revision` 增量、三态分离状态、精确 `exit_reason`、生效 `model` 与自适应预算的 `unverified_claims`；无新版本时返回 `unchanged: true`。 |
 | `passbox_steer` | `task_id`, `instruction`, `reset_context?`, `model?`, `reasoning_effort?`, `caller?` | 默认续接原 Codex 线程（若 CLI 正在运行则按 FIFO 排队等待下轮执行）；`reset_context: true` 则先停止当前写进程并开启干净的新线程。 |
 | `passbox_status` | `task_id?`, `include_board?` | 返回精简状态（`<= 512 B`），同时作为 Antigravity 侧边栏（`aux_pane`）与全局栏（`global`）的 **Passbox 状态面板**入口。模型不应高频轮询此工具。 |
-| `passbox_recall` | `recall_id`, `cursor?`, `limit?` | 对不可变归档产物（`report`、`diff`、`ledger_diff`、`file_diff`、`exec_diff`、`verify_side_effect_diff`、`range_diff`、`logs`、`raw_trace`）进行游标分页召回（默认 `<= 8 KiB`）。 |
+| `passbox_recall` | `recall_id`, `cursor?`, `limit?` | 对不可变归档产物（`report`、`diff`、`ledger_diff`、`file_diff`、`exec_diff`、`verify_side_effect_diff`、`range_diff`、`logs`、`raw_trace`）进行游标分页召回（默认 `<= 8 KiB`，`limit` 可请求最多 `32 KiB`）。 |
 | `passbox_cancel` | `task_id` | 终止当前活跃进程树（包含验证子进程）、等待真实退出，并保留已采集的工作区证据与版本归档（亦可在状态面板中点击二次确认取消）。 |
+
+### 协作谱系与人工引导 / Task Lineage and Steering
+
+- `role` 为可选标签，空白折叠，最多 64 UTF-8 字节。`parent_task_id` 可引用上游委托返回的任务 ID（至多 64 位 ASCII 字母、数字、下划线或连字符）。顶层非空值优先，也兼容 `contract.role` / `contract.parent_task_id`。空白值视为省略，显式 `null` 等非字符串值报错。父任务 ID 拒绝凭证模式。
+- Both fields are optional. Top-level values take precedence over their `contract` aliases. Workers receive one positioning line in their initial or reset-context prompt. The caller owns scheduling, handoff evidence and acceptance. Fleet draws the task edge when the upstream task is visible and otherwise connects to the coordinator.
+- `delegate`、`collect`（含等待中和 `unchanged`）以及看板任务数据透出角色、父任务 ID、`execution_workspace`、`queued_steers_count` 和 `queued_steers`。待处理指令预览按 FIFO 最多显示 5 条，每条先脱敏再截到 112 UTF-8 字节，标为 `untrusted_artifact_data`。`delegate` 创建时队列为空。模型侧 `status` 保留精简响应。
+- The queue count covers all pending instructions. A preview contains `instruction_preview`, `reset_context` and `truncated`. The board displays the actual execution path for each worktree.
+
+`collect.budget` 可覆盖默认的 `observations`（2 KiB）和预览（12 KiB / 300 行）预算，预览行数最多 2000 行，最终响应受 32 KiB 硬上限约束。较低预算下优先省略排队预览，保留三态、队列总数与 `queued_steers_omitted`。文件列表及验证命令省略时返回相应计数，验证日志可通过 `recall_ids.logs` 读取。
 
 ## 2. 模型解析与退出原因语义 / Model Resolution & Exit Reasons
 

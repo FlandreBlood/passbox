@@ -1,7 +1,7 @@
 import type { BoardFileLink, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, LiveEntry } from '../src/types.js';
 import { state, t } from './state.js';
 import { agentNodeId, eventNodeId } from './flow-graph.js';
-import { esc, bridgeBadgeInfo, exitBadgeClass, execStatusBadge, reportedStatusBadge, verifyStatusBadge, modelSourceLabel, modeLabel, phaseLabel, renderLabeledPhaseTrack, formatClock, formatCompactNum, formatDuration, estimatedTokenBadge, measuredTokenBadge } from './format.js';
+import { esc, formatMeasuredUsage, exitBadgeClass, execStatusBadge, reportedStatusBadge, verifyStatusBadge, modelSourceLabel, modeLabel, phaseLabel, renderLabeledPhaseTrack, formatClock, formatCompactNum, formatDuration, estimatedTokenBadge, measuredTokenBadge } from './format.js';
 import { renderMarkdown } from './markdown.js';
 
 function renderFileReference(cssClass: string, display: string, raw: string, link: BoardFileLink | null) {
@@ -210,6 +210,11 @@ export function renderInspector(task: BoardTaskItem) {
 
   let revTabsHtml = '';
   let jumpBarHtml = '';
+  const coord = task.coordinator;
+  const exec = task.executor;
+  let run: BoardRevisionDetail | undefined;
+  let usage = task.usage;
+  let duration = exec.duration_ms;
   const parts = { head: '', hero: '', prompt: '', stream: '', findings: '', activities: '' };
   if (Array.isArray(task.runs) && task.runs.length > 0) {
     const selectedRunId =
@@ -218,7 +223,9 @@ export function renderInspector(task: BoardTaskItem) {
       task.runs.find((r) => r.run_id === selectedRunId) || task.runs[task.runs.length - 1];
 
     const detail = state.board?.task_detail?.task_id === task.task_id ? state.board.task_detail : null;
-    const rounds = detail?.runs_prompts.map(p => task.runs.find(r => r.run_id === p.run_id) || p) || task.runs;
+    const rounds = detail?.runs_prompts.length
+      ? detail.runs_prompts.map(p => task.runs.find(r => r.run_id === p.run_id) || p)
+      : task.runs;
     revTabsHtml = '<div class="rev-selector">' + rounds.map((r) => {
       const rActive = r.run_id === activeDetail.run_id;
       const status = 'execution_status' in r ? r.execution_status : null;
@@ -240,45 +247,10 @@ export function renderInspector(task: BoardTaskItem) {
       ? Math.max(0, Date.now() - Date.parse(activeDetail.started_at))
       : activeDetail.duration_ms;
 
-    const coord = task.coordinator;
-    const bridge = bridgeBadgeInfo(coord);
-    const coordText = coord.model || (coord.agent + ' · ' + t('modelUnrecorded'));
-    const execText = (activeDetail.resolved_model || t('cliDefault')) +
-      (activeDetail.reasoning_effort ? ' · ' + activeDetail.reasoning_effort : '');
-
-    const usage = activeDetail.usage ?? (detail?.selected_run_id === activeDetail.run_id ? detail.selected_run_live?.usage : undefined);
-    let usageHtml = '';
-    if (usage) {
-      const inp = usage.input_tokens;
-      const cached = usage.cached_input_tokens;
-      const newTok = inp != null && cached != null ? Math.max(0, inp - cached) : undefined;
-      const hitPct = inp && cached != null ? Math.round((cached / inp) * 100) : undefined;
-      usageHtml = '<div class="token-bar" title="' + esc(t('tokMeasured')) + '">' +
-        '<span>' + esc(t('tokensLabel')) + '</span>' +
-        '<div class="token-metrics mono">' +
-        (inp != null ? '<span class="chip neutral">' + esc(t('tokIn')) + ' ' + formatCompactNum(inp) + '</span>' : '') +
-        (cached != null ? '<span class="chip ok">' + esc(t('tokCache')) + ' ' + formatCompactNum(cached) +
-          (hitPct != null ? ' (' + esc(t('tokHitRate')) + ' ' + hitPct + '%)' : '') + '</span>' : '') +
-        (newTok != null ? '<span class="chip info">' + esc(t('tokNew')) + ' ' + formatCompactNum(newTok) + '</span>' : '') +
-        (usage.output_tokens != null ? '<span class="chip neutral">' + esc(t('tokOut')) + ' ' + formatCompactNum(usage.output_tokens) + '</span>' : '') +
-        (usage.reasoning_output_tokens != null ? '<span class="chip neutral">' + esc(t('tokReason')) + ' ' + formatCompactNum(usage.reasoning_output_tokens) + '</span>' : '') +
-        '</div></div>';
-    }
-
+    run = activeDetail;
+    duration = rRoundDur;
+    usage = run.usage ?? (detail?.selected_run_id === run.run_id ? detail.selected_run_live?.usage : undefined);
     const heroHtml = '<div class="hero-band">' +
-      '<div class="handoff-bar">' +
-      '<div class="handoff-route">' +
-      '<span class="handoff-node"><span class="role-tag coord">' + esc(t('coordRole')) + '</span>' +
-      '<span class="model-label">' + esc(coordText) + '</span>' +
-      '<span class="chip ' + bridge.cls + '">' + esc(bridge.text) + '</span></span>' +
-      '<span class="handoff-arrow" aria-hidden="true">→</span>' +
-      '<span class="handoff-node"><span class="role-tag exec">' + esc(t('execRole')) + '</span>' +
-      '<span class="model-label mono">' + esc(execText) + '</span>' +
-      '<span class="src-badge">' + esc(modelSourceLabel(activeDetail.model_source)) + '</span></span>' +
-      '</div>' +
-      '<span class="mono chip neutral">' + esc(activeDetail.revision !== null ? 'rev-' + activeDetail.revision : t('unpublishedRun')) +
-      ' · ' + esc(formatDuration(rRoundDur)) + '</span>' +
-      '</div>' +
       renderLabeledPhaseTrack(activeDetail.execution_status === 'running' ? task.executor.phase : 'completed', activeDetail.execution_status === 'running') +
       '<div class="firewall-grid">' +
       '<div class="fw-box tone-' + exB.cls + '">' +
@@ -297,7 +269,6 @@ export function renderInspector(task: BoardTaskItem) {
       '<div class="fw-value"><span class="chip ' + vrB.cls + '">' + esc(vrB.text) + '</span></div>' +
       '<div class="fw-sub">commands: ' + (activeDetail.verify_results ? activeDetail.verify_results.length : 0) + '</div></div>' +
       '</div>' +
-      usageHtml +
       '</div>';
 
     const renderClaimsSection = (title: string, items: BoardRevisionDetail['unverified_blockers'], kindCls: string) => {
@@ -394,17 +365,35 @@ export function renderInspector(task: BoardTaskItem) {
     parts.activities = activitiesHtml + eventsHtml;
   }
 
+  const executorModel = run ? run.resolved_model : exec.resolved_model;
+  const effort = run ? run.reasoning_effort : exec.reasoning_effort;
+  const input = usage?.input_tokens;
+  const cached = usage?.cached_input_tokens;
+  const hitRate = input && cached != null ? Math.round(cached / input * 100) + '%' : '—';
+  const rows = [
+    [t('taskRole'), task.role || '—'],
+    [t('parentTask'), task.parent_task_id || '—'],
+    [t('coordRole') + ' → ' + t('execRole'),
+      coord.agent + ' · ' + (coord.model || t('modelUnrecorded')) + ' → ' + (executorModel || t('cliDefault')) +
+      (effort ? ' · ' + effort : '')],
+    [t('modelSource'), modelSourceLabel(run?.model_source ?? exec.model_source)],
+    [t('executionWorkspace'), task.execution_workspace || task.workspace],
+    [t('workspaceMode'), t(task.workspace_mode === 'worktree' ? 'wsWorktree' : 'wsSnapshot')],
+    [t('revision'), run?.revision === null ? t('unpublishedRun') : 'rev-' + (run?.revision ?? task.current_revision)],
+    [t('runDuration'), formatDuration(duration)],
+    [t('tokensLabel'), usage ? formatMeasuredUsage(usage, false) : '—'],
+    [t('cacheRate'), hitRate],
+  ];
   parts.head = '<div class="inspector-head">' +
     '<div class="inspector-head-top"><div style="min-width:0;flex:1">' +
     '<button type="button" class="icon-btn back-button" data-action="back">' + esc(t('back')) + '</button>' +
     '<h2>' + esc(task.title || task.objective) + '</h2>' +
-    '<div class="inspector-meta">' +
-    '<span class="chip mono clickable" data-action="copy-id" data-copy="' + esc(task.task_id) + '">' + esc(task.task_id) + '</span>' +
-    '<span class="chip">' + esc(task.workspace_name) + ' · ' + esc(task.workspace_mode === 'worktree' ? t('wsWorktree') : t('wsSnapshot')) + '</span>' +
-    '<span class="chip mono">rev-' + esc(task.current_revision) + '</span>' +
-    '</div></div>' + cancelBtnHtml + '</div>' +
+    '<button type="button" class="chip mono clickable" data-action="copy-id" data-copy="' + esc(task.task_id) + '">' + esc(task.task_id) + '</button>' +
+    '</div>' + cancelBtnHtml + '</div>' +
     revTabsHtml +
     jumpBarHtml +
     '</div>';
+  parts.hero = '<dl class="metadata-inspector">' + rows.map(([label, value]) =>
+    '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + parts.hero;
   return parts;
 }

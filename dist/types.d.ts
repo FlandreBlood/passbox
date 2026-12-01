@@ -33,7 +33,11 @@ export interface VerifyCommandSpec {
     timeout_seconds?: number;
     cwd_rel?: string;
 }
-export interface TaskContract {
+export interface TaskLineage {
+    role?: string;
+    parent_task_id?: string;
+}
+export interface TaskContract extends TaskLineage {
     workspace_mode?: WorkspaceMode;
     expected_files?: string[];
     invariants?: InvariantSpec[];
@@ -182,6 +186,12 @@ export interface QueuedSteerRecord {
     reasoning_effort?: ReasoningEffort | null;
     caller?: CallerMetadata | null;
 }
+export interface QueuedSteerPreview {
+    trust: 'untrusted_artifact_data';
+    instruction_preview: string;
+    reset_context: boolean;
+    truncated: boolean;
+}
 export interface RunRecord {
     run_id: string;
     task_id: string;
@@ -211,7 +221,7 @@ export interface RunRecord {
     last_event?: string | null;
     last_event_at?: string | null;
 }
-export interface TaskRecord {
+export interface TaskRecord extends TaskLineage {
     title?: string;
     task_id: string;
     objective: string;
@@ -379,7 +389,7 @@ export interface BoardTaskDetail {
     title: string;
     objective_full: string;
     objective_truncated: boolean;
-    contract_summary: TaskContract;
+    contract_summary: Omit<TaskContract, keyof TaskLineage>;
     contract_truncated?: boolean;
     selected_run_id: string | null;
     runs_prompts: Array<Pick<RunRecord, 'run_id' | 'sequence' | 'mode'> & {
@@ -392,7 +402,10 @@ export interface BoardTaskDetail {
     rendered_prompt_truncated: boolean;
     selected_run_live: LiveStream | null;
 }
-export interface BoardTaskItem {
+export interface BoardTaskItem extends TaskLineage {
+    execution_workspace?: string;
+    queued_steers?: QueuedSteerPreview[];
+    queued_steers_count?: number;
     title: string;
     task_id: string;
     usage?: TokenUsageSummary;

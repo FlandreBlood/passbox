@@ -13,10 +13,12 @@ export interface FlowNode {
   runId?: string;
   outcomes?: Outcomes;
   usage?: TokenUsageSummary;
+  lane?: FlowLane;
   x: number;
   y: number;
 }
 export interface FlowEdge { from: string; to: string; active: boolean; label?: string }
+type FlowLane = 'subagents' | 'operations';
 export interface FlowGraph { scope: FlowScope; taskId: string | null; nodes: FlowNode[]; edges: FlowEdge[]; width: number; height: number }
 export const NODE_WIDTH = 216;
 export const NODE_HEIGHT = 108;
@@ -60,24 +62,58 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
 
   if (scope === 'fleet') {
     const middle = (tasks.length - 1) * row / 2;
-    const firewall = add({ id: 'firewall', kind: 'firewall', label: 'Evidence Firewall', detail: 'Execution · Report · Verify',
-      active: false, x: 2 * column, y: middle });
+    const byId = new Map(tasks.map((t, index) => [t.task_id, { task: t, index }]));
+    const nodes = new Map<string, FlowNode>();
     const hosts = new Map<string, FlowNode>();
-    tasks.forEach((t, index) => {
-      const key = JSON.stringify([t.coordinator.agent, t.coordinator.model]);
-      let host = hosts.get(key);
-      if (!host) {
-        host = coordinator(t, index * row);
-        hosts.set(key, host);
+    const parents = new Map(tasks.flatMap(t => t.parent_task_id && byId.has(t.parent_task_id)
+      ? [[t.task_id, t.parent_task_id] as const] : []));
+    // Every member of a cycle becomes a root, regardless of fleet order.
+    const checked = new Set<string>();
+    for (const id of parents.keys()) {
+      const path = new Set<string>();
+      for (let current: string | undefined = id; current && !checked.has(current); current = parents.get(current)) {
+        if (path.has(current)) {
+          let member = current;
+          do {
+            const parent = parents.get(member)!;
+            parents.delete(member);
+            member = parent;
+          } while (member !== current);
+          break;
+        }
+        path.add(current);
+      }
+      for (const member of path) checked.add(member);
+    }
+    const hasVisibleChildren = new Set(parents.values());
+    function place(t: BoardTaskItem, index: number): FlowNode {
+      const existing = nodes.get(t.task_id);
+      if (existing) return existing;
+      const parent = parents.get(t.task_id);
+      const upstream = parent ? byId.get(parent) : undefined;
+      let source: FlowNode;
+      if (upstream) {
+        source = place(upstream.task, upstream.index);
+      } else {
+        const key = JSON.stringify([t.coordinator.agent, t.coordinator.model]);
+        source = hosts.get(key) ?? coordinator(t, index * row);
+        hosts.set(key, source);
       }
       const latest = t.runs.at(-1);
       const node = add({ id: 'task/' + t.task_id, taskId: t.task_id, kind: t.workspace_mode, label: t.title,
-        detail: [t.workspace_mode, t.executor.phase, t.ledger_totals.files_changed + ' files'].join(' · '),
-        usage: taskUsage(t), outcomes: outcomes(latest), active: t.state === 'running', x: column, y: index * row });
-      host.active ||= node.active;
-      link(host, node);
-      link(node, firewall, node.active);
-    });
+        detail: [t.role, t.workspace_mode, t.executor.phase, t.ledger_totals.files_changed + ' files'].filter(Boolean).join(' · '),
+        usage: taskUsage(t), outcomes: outcomes(latest), active: t.state === 'running', x: source.x + column, y: index * row });
+      nodes.set(t.task_id, node);
+      if (source.kind === 'coordinator') source.active ||= node.active;
+      link(source, node);
+      return node;
+    }
+    tasks.forEach(place);
+    const firewall = add({ id: 'firewall', kind: 'firewall', label: 'Evidence Firewall', detail: 'Execution · Report · Verify',
+      active: false, x: graph.width - NODE_WIDTH + column, y: middle });
+    for (const [id, node] of nodes) {
+      if (!hasVisibleChildren.has(id)) link(node, firewall, node.active);
+    }
     if (hosts.size === 1) [...hosts.values()][0].y = middle;
     return graph;
   }
@@ -105,14 +141,16 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
   }
 
   const leaves: FlowNode[] = [];
-  function branch(node: Pick<FlowNode, 'id' | 'kind' | 'label' | 'detail' | 'active'>) {
-    const leaf = add({ ...node, ...ctx, x: column, y: leaves.length * row });
+  function branch(lane: FlowLane, node: Pick<FlowNode, 'id' | 'kind' | 'label' | 'detail' | 'active'>) {
+    const previousLeaf = leaves.at(-1);
+    const y = previousLeaf ? previousLeaf.y + row + (previousLeaf.lane === lane ? 0 : 22) : 24;
+    const leaf = add({ ...node, ...ctx, lane, x: column, y });
     leaves.push(leaf);
     link(selected, leaf);
   }
   if (live && selectedId) {
     for (const agent of live.subagents ?? []) {
-      branch({ id: agentNodeId(task.task_id, selectedId, agent.id), kind: 'subagent', label: agent.name || agent.role || agent.id,
+      branch('subagents', { id: agentNodeId(task.task_id, selectedId, agent.id), kind: 'subagent', label: agent.name || agent.role || agent.id,
         detail: [agent.role, agent.status, agent.tool, agent.summary].filter(Boolean).join(' · '), active: selected.active && agent.active });
     }
     // One branch per native operation kind keeps busy runs navigable. Its
@@ -123,14 +161,14 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
       const entry: LiveEntry | undefined = entries.find(e => eventNodeId(task.task_id, selectedId, e.key) === options.selectedNode)
         ?? entries.find(e => e.status === 'running') ?? entries[0];
       if (!entry) continue;
-      branch({ id: eventNodeId(task.task_id, selectedId, entry.key), kind,
+      branch('operations', { id: eventNodeId(task.task_id, selectedId, entry.key), kind,
         label: (kind === 'file_change' ? entry.files?.[0]?.path : entry.text) || kind,
         detail: entry.status + ' · ' + entries.length, active: selected.active && entry.status === 'running' });
     }
   }
   const firewall = add({ id: 'firewall', ...ctx, kind: 'firewall', label: 'Evidence Firewall',
     detail: 'Execution · Report · Verify', active: false, outcomes: outcomes(selectedRun),
-    x: leaves.length ? 2 * column : column, y: leaves.length ? (leaves.length - 1) * row / 2 : selected.y });
+    x: leaves.length ? 2 * column : column, y: leaves.length ? (leaves[0].y + leaves.at(-1)!.y) / 2 : selected.y });
   for (const source of leaves.length ? leaves : [selected]) link(source, firewall, source.active);
   return graph;
 }

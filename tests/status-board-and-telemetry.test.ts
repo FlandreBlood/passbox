@@ -616,7 +616,14 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
         await new Promise((r) => setTimeout(r, 40));
         refreshedLiveRes = await client2.callToolRaw('passbox_status', detailArgs);
       }
-      const refreshedLiveRun = refreshedLiveRes.structuredContent.tasks[0].runs.at(-1);
+      const liveTask = refreshedLiveRes.structuredContent.tasks[0];
+      Object.assign(liveTask, {
+        role: 'reviewer', parent_task_id: 'pb_upstream', execution_workspace: 'E:/worktrees/独立工作区',
+        queued_steers_count: 7,
+        queued_steers: [{ trust: 'untrusted_artifact_data', instruction_preview: 'Review <unsafe-tag> API_KEY=[REDACTED]',
+          reset_context: false, truncated: true }],
+      });
+      const refreshedLiveRun = liveTask.runs.at(-1);
       assert.equal(refreshedLiveRun.execution_status, 'running');
       assert.ok(refreshedLiveRun.activities.some((a: RunActivityItem) => a.label === 'web_search: follow-up lookup'));
 
@@ -863,6 +870,23 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       pollResult = refreshedLiveRes;
       await click({ 'data-action': 'refresh' });
       assert.match(rootEl.innerHTML, /web_search: follow-up lookup/);
+      const head = dom.getElementById('inspector-head')!;
+      const hero = dom.getElementById('inspector-hero')!;
+      assert.doesNotMatch(head.innerHTML, /metadata-inspector/);
+      assert.match(hero.innerHTML, /metadata-inspector/);
+      assert.match(hero.innerHTML, /协作角色<\/dt><dd>reviewer/);
+      assert.match(hero.innerHTML, /上游任务<\/dt><dd>pb_upstream/);
+      assert.match(hero.innerHTML, /E:\/worktrees\/独立工作区/);
+      assert.match(hero.innerHTML, /缓存命中率/);
+      assert.doesNotMatch(hero.innerHTML, /引导队列/);
+      const copyMarkup = /<button type="button" class="chip mono clickable" data-action="copy-id" data-copy="[^"]+">/;
+      assert.match(head.innerHTML, copyMarkup);
+      assert.match(dom.getElementById('task-list')!.innerHTML, copyMarkup);
+      const queue = dom.getElementById('steer-queue')!.innerHTML;
+      assert.match(queue, /引导队列<\/span><b class="mono">7/);
+      assert.match(queue, /Review &lt;unsafe-tag&gt; API_KEY=\[REDACTED\]…/);
+      assert.match(queue, /其余排队项 \+6/);
+      assert.doesNotMatch(queue, /<unsafe-tag>/);
       assert.equal(activityList().scrollTop, 46);
       assert.equal(dom.getElementById('stage-host'), stageHost);
       assert.equal(dom.getElementById('steer-instruction'), textbox);
@@ -873,6 +897,31 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       assert.equal(world.getAttribute('transform'), camera);
       assert.equal(dom.mounts, 1);
       assert.ok(postedToHost.some(m => m.params?.name === 'passbox_ui_snapshot'));
+      const copyButton = () => head.querySelectorAll('[data-action]').find(el => el.dataset.action === 'copy-id')!;
+      const focusedCopy = copyButton();
+      focusedCopy.focus();
+      const previousHead = head.innerHTML;
+      const previousHero = hero.innerHTML;
+      pollResult = structuredClone(refreshedLiveRes);
+      const updatedRun = pollResult.structuredContent.tasks[0].runs.at(-1);
+      updatedRun.usage = { input_tokens: 999, cached_input_tokens: 222, output_tokens: 11 };
+      updatedRun.started_at = new Date(Date.now() - 90_000).toISOString();
+      await click({ 'data-action': 'refresh' });
+      assert.equal(head.innerHTML, previousHead);
+      assert.equal(copyButton(), focusedCopy);
+      assert.equal(dom.activeElement, focusedCopy);
+      assert.notEqual(hero.innerHTML, previousHero);
+      assert.match(hero.innerHTML, /999/);
+      const beforeCopy = postedToHost.length;
+      await clicks[0]({
+        target: { closest: () => focusedCopy },
+        stopPropagation() {},
+        preventDefault() {},
+      });
+      assert.equal(copied.pop(), taskId);
+      assert.equal(postedToHost.length, beforeCopy, 'copying an ID must not select a task or trigger a tool call');
+      textbox.focus();
+
       const submit = () => submits[0]({ target: dom.getElementById('steer-form'), preventDefault() {} });
       await submit();
       assert.deepEqual(JSON.parse(JSON.stringify(postedToHost.find(m => m.params?.name === 'passbox_steer').params.arguments)),
@@ -1104,6 +1153,11 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       assert.ok(sizeNote && sizeNote.params.height >= 220, 'Inline size-changed must grow >= 220px');
       assert.ok(sizeNote.params.height <= 720);
       assert.match(inlineCtx.dom.root.innerHTML, /mini-pipeline/);
+      assert.match(inlineCtx.dom.root.innerHTML, copyMarkup);
+      assert.match(html, /--pb-border-input: #767676/);
+      assert.match(html, /--pb-border-input: #888888/);
+      assert.match(html, /\.steer textarea \{[^}]+border: 1px solid var\(--pb-border-input\)/);
+      assert.match(html, /\.steer textarea:focus-visible[^{]+\{[^}]+outline: 2px solid var\(--pb-accent\)/);
       assert.equal(inlineCtx.dom.getElementById('stage-host'), null);
       assert.equal(inlineCtx.dom.getElementById('steer-form'), null);
 

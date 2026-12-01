@@ -54,7 +54,10 @@ it('builds a stable run chain, selecting live branches only from the inspected r
     assert.ok(graph.edges.some(edge => edge.from === e.to && edge.to === 'firewall'));
   }
   assert.ok(graph.nodes.some(n => n.id === eventNodeId('pb_first', 'r2', 'verify')));
-  assert.ok(graph.nodes.some(n => n.kind === 'subagent' && n.label === 'Reviewer'));
+  const agent = graph.nodes.find(n => n.kind === 'subagent' && n.label === 'Reviewer')!;
+  const operations = branches.map(edge => graph.nodes.find(n => n.id === edge.to)!).filter(n => n !== agent);
+  assert.equal(agent.lane, 'subagents');
+  assert.ok(operations.every(n => n.lane === 'operations' && n.y > agent.y + 130));
   const past = buildFlowGraph(board, { runId: 'r0' });
   assert.ok(!past.nodes.some(n => n.kind === 'subagent' || n.kind === 'verify'));
   assert.deepEqual(past.nodes.find(n => n.kind === 'firewall')?.outcomes, {
@@ -125,4 +128,54 @@ it('puts recorded usage on the matching run and fleet task nodes', () => {
     { input_tokens: 122, cached_input_tokens: 20, output_tokens: 30, reasoning_output_tokens: 8 });
   first.usage = { input_tokens: 134, cached_input_tokens: 20, output_tokens: 33, reasoning_output_tokens: 8 };
   assert.deepEqual(buildFlowGraph(board, { scope: 'fleet' }).nodes.find(n => n.id === 'task/' + first.task_id)?.usage, first.usage);
+});
+
+it('draws handoffs from a visible parent and falls back to the coordinator on filtered pages', () => {
+  const board = fixture();
+  const lead = { ...board.tasks[0], role: 'lead' };
+  const implementation = { ...lead, task_id: 'pb_implementation', role: 'implementer', parent_task_id: lead.task_id };
+  const review = { ...lead, task_id: 'pb_review', role: 'reviewer', parent_task_id: implementation.task_id };
+  board.tasks = [review, implementation, lead];
+  const graph = buildFlowGraph(board, { scope: 'fleet' });
+  const reviewNode = graph.nodes.find(n => n.id === 'task/pb_review')!;
+  const implementationNode = graph.nodes.find(n => n.id === 'task/pb_implementation')!;
+  assert.match(reviewNode.detail, /^reviewer · worktree/);
+  assert.ok(reviewNode.x > implementationNode.x);
+  assert.ok(graph.edges.some(e => e.from === implementationNode.id && e.to === reviewNode.id));
+  assert.ok(graph.edges.some(e => e.from === 'task/pb_first' && e.to === implementationNode.id));
+  assert.ok(!graph.edges.some(e => e.from.startsWith('coordinator/') && e.to === reviewNode.id));
+  assert.deepEqual(graph.edges.filter(e => e.to === 'firewall').map(e => e.from), [reviewNode.id]);
+  assert.ok(implementationNode.outcomes);
+  const filtered = buildFlowGraph(board, { scope: 'fleet', tasks: [review] });
+  assert.ok(filtered.edges.some(e => e.from.startsWith('coordinator/') && e.to === reviewNode.id));
+});
+
+it('detaches every member of a parent cycle independently of fleet input order', () => {
+  const board = fixture();
+  const make = (id: string, parent: string): BoardTaskItem => ({
+    ...board.tasks[0], task_id: id, parent_task_id: parent,
+  });
+  const first = make('a', 'b'), second = make('b', 'a');
+  const child = make('c', 'b'), self = make('self', 'self');
+  for (const tasks of [[child, first, second, self], [self, second, first, child]]) {
+    const graph = buildFlowGraph(board, { scope: 'fleet', tasks });
+    assert.deepEqual(graph.edges.filter(e => e.from.startsWith('coordinator/')).map(e => e.to).sort(),
+      ['task/a', 'task/b', 'task/self']);
+    assert.deepEqual(graph.edges.filter(e => e.from.startsWith('task/') && e.to.startsWith('task/')).map(e => [e.from, e.to]),
+      [['task/b', 'task/c']]);
+    assert.deepEqual(graph.edges.filter(e => e.to === 'firewall').map(e => e.from).sort(), ['task/a', 'task/c', 'task/self']);
+  }
+});
+
+it('keeps the subagent lane connected to the firewall when there are no operations', () => {
+  const board = fixture();
+  board.task_detail!.selected_run_live!.entries = [];
+  const graph = buildFlowGraph(board);
+  const subagent = graph.nodes.find(n => n.lane === 'subagents')!;
+  assert.ok(subagent);
+  assert.ok(graph.nodes.every(n => n.lane !== 'operations'));
+  const firewall = graph.nodes.find(n => n.id === 'firewall')!;
+  assert.ok(firewall.x > subagent.x);
+  assert.equal(firewall.y, subagent.y);
+  assert.ok(graph.edges.some(e => e.from === subagent.id && e.to === firewall.id));
 });

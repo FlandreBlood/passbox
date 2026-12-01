@@ -1,4 +1,4 @@
-import type { BudgetOptions, RunActivityItem, RunActivityKind, RunActivityStatus } from '../types.js';
+import type { BudgetOptions, QueuedSteerPreview, RunActivityItem, RunActivityKind, RunActivityStatus, TaskRecord } from '../types.js';
 import { redactSensitiveText } from '../observability/redact.js';
 
 export interface ResolvedBudgets {
@@ -43,6 +43,26 @@ export function resolveBudgets(opts?: BudgetOptions): ResolvedBudgets {
       Math.min(opts?.recall_bytes ?? DEFAULT_BUDGETS.recallBytes, hardMaxBytes)
     ),
     hardMaxBytes,
+  };
+}
+
+export function summarizeQueuedSteers(task: Pick<TaskRecord, 'queued_steers' | 'queued_steer'>): {
+  queued_steers_count: number;
+  queued_steers: QueuedSteerPreview[];
+} {
+  const queue = task.queued_steers ?? (task.queued_steer ? [task.queued_steer] : []);
+  return {
+    queued_steers_count: queue.length,
+    queued_steers: queue.slice(0, 5).map(steer => {
+      const instruction = redactSensitiveText(steer.instruction).replace(/[\s\p{Cc}]+/gu, ' ').trim();
+      const preview = truncateUtf8ByBytes(instruction, 112);
+      return {
+        trust: 'untrusted_artifact_data',
+        instruction_preview: preview.text,
+        reset_context: steer.reset_context,
+        truncated: preview.truncated,
+      };
+    }),
   };
 }
 
