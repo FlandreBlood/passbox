@@ -10,7 +10,15 @@ import type {
 } from '../types.js';
 import { redactSensitiveText } from '../observability/redact.js';
 
-const VALID_EFFORTS = new Set<ReasoningEffort>(['minimal', 'low', 'medium', 'high', 'xhigh']);
+const VALID_EFFORTS = new Set<ReasoningEffort>([
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+]);
 
 /**
  * Validates an optional user-supplied model identifier.
@@ -34,12 +42,14 @@ export function validateModelIdentifier(raw: unknown): string | null {
 export function validateReasoningEffort(raw: unknown): ReasoningEffort | null {
   if (raw === undefined || raw === null || raw === '') return null;
   if (typeof raw !== 'string') {
-    throw new Error('`reasoning_effort` must be one of "minimal", "low", "medium", "high", "xhigh".');
+    throw new Error(
+      '`reasoning_effort` must be one of "minimal", "low", "medium", "high", "xhigh", "max", "ultra".'
+    );
   }
   const normalized = raw.trim().toLowerCase() as ReasoningEffort;
   if (!VALID_EFFORTS.has(normalized)) {
     throw new Error(
-      `Invalid \`reasoning_effort\` "${raw}". Must be one of: minimal, low, medium, high, xhigh.`
+      `Invalid \`reasoning_effort\` "${raw}". Must be one of: minimal, low, medium, high, xhigh, max, ultra.`
     );
   }
   return normalized;

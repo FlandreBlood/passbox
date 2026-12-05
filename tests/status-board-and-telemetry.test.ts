@@ -10,6 +10,7 @@ import {
   parseCodexConfigTomlText,
   readCodexSessionRolloutModel,
   resolveEffectiveCodexModel,
+  validateReasoningEffort,
 } from '../src/adapters/index.js';
 import { DEFAULT_BUDGETS, mcpWireSerializedBytes } from '../src/firewall/index.js';
 import { PASSBOX_BOARD_MIME_TYPE, PASSBOX_BOARD_RESOURCE_URI } from '../src/interface/index.js';
@@ -260,6 +261,10 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       assert.equal(resolvedExplicit.resolvedModel, 'o3');
       assert.equal(resolvedExplicit.modelSource, 'explicit');
       assert.equal(resolvedExplicit.reasoningEffort, 'low');
+
+      assert.equal(validateReasoningEffort('max'), 'max');
+      assert.equal(validateReasoningEffort(' ULTRA '), 'ultra');
+      assert.throws(() => validateReasoningEffort('invalid-level'), /Invalid `reasoning_effort`/);
     } finally {
       fs.rmSync(tmpCodexHome, { recursive: true, force: true });
     }

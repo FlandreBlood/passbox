@@ -1,6 +1,6 @@
 export type WorkspaceMode = 'snapshot' | 'worktree';
 
-export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 export type ModelSource =
   | 'explicit'

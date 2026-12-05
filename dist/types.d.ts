@@ -1,5 +1,5 @@
 export type WorkspaceMode = 'snapshot' | 'worktree';
-export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 export type ModelSource = 'explicit' | 'stream_event' | 'session_rollout' | 'codex_config' | 'codex_cli_default';
 export type ExitReasonCode = 'running' | 'normal' | 'windows_console_interrupt' | 'interrupted' | 'canceled' | 'timed_out' | 'spawn_error' | 'turn_failed' | 'incomplete_stream' | 'worker_crashed' | 'non_zero_exit';
 export interface ExitReasonInfo {

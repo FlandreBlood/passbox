@@ -52,7 +52,7 @@ export const PASSBOX_MCP_TOOLS = [
                 },
                 reasoning_effort: {
                     type: 'string',
-                    enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+                    enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
                     description: '可选推理强度档位；省略时继承 ~/.codex/config.toml 默认配置。Optional reasoning effort override.',
                 },
                 caller: CALLER_SCHEMA_PROPERTY,
@@ -182,7 +182,7 @@ export const PASSBOX_MCP_TOOLS = [
                 },
                 reasoning_effort: {
                     type: 'string',
-                    enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+                    enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
                     description: '可选覆盖后续运行的推理强度。Optional reasoning effort override for the steered run.',
                 },
                 caller: CALLER_SCHEMA_PROPERTY,
