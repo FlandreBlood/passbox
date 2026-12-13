@@ -179,3 +179,20 @@ it('keeps the subagent lane connected to the firewall when there are no operatio
   assert.equal(firewall.y, subagent.y);
   assert.ok(graph.edges.some(e => e.from === subagent.id && e.to === firewall.id));
 });
+
+it('preserves multiple pinned inputs and highlights a changed review without a parent hint', () => {
+  const board = fixture();
+  const review = board.tasks[0];
+  const a = { ...structuredClone(review), task_id: 'pb_code' };
+  const b = { ...structuredClone(review), task_id: 'pb_spec' };
+  review.runs.at(-1)!.inputs = [
+    { relation: 'depends_on', task_id: b.task_id, revision: 1, latest_revision: 1, match: 'same' },
+    { relation: 'reviews', task_id: a.task_id, revision: 2, latest_revision: 3, match: 'changed' },
+  ];
+  board.tasks = [review, a, b];
+  const graph = buildFlowGraph(board, { scope: 'fleet' });
+  const node = graph.nodes.find(n => n.id === 'task/pb_first')!;
+  assert.equal(node.handoff?.match, 'changed');
+  assert.deepEqual(graph.edges.filter(e => e.to === node.id).map(e => e.from).sort(), ['task/pb_code', 'task/pb_spec']);
+  assert.deepEqual(graph.edges.filter(e => e.to === 'firewall').map(e => e.from), [node.id]);
+});

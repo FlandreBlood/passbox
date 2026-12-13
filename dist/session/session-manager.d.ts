@@ -1,4 +1,5 @@
-import type { PassboxBoardSnapshot, CallerMetadata, ModelSource, ReasoningEffort, RunRecord, TaskContract, TaskRecord } from '../types.js';
+import { type BoardSnapshotOptions } from './board-snapshot.js';
+import type { CallerMetadata, ModelSource, PassboxBoardSnapshot, ReasoningEffort, RunRecord, TaskContract, TaskRecord } from '../types.js';
 import { ArchiveStore } from '../observability/index.js';
 export type { BoardCoordinatorRow, BoardExecutorRow, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, PassboxBoardSnapshot } from '../types.js';
 export declare const DEFAULT_COLLECT_WAIT_SECONDS = 600;
@@ -6,8 +7,7 @@ export declare function resolveMaxCollectWaitSeconds(): number;
 export declare class SessionManager {
     readonly archive: ArchiveStore;
     private readonly lastBornCheckMs;
-    private readonly revisionMetrics;
-    private readonly telemetry;
+    private readonly board;
     constructor(archive: ArchiveStore);
     /**
      * Reconciles a task whose detached worker died unexpectedly without publishing its revision,
@@ -17,8 +17,12 @@ export declare class SessionManager {
         task: TaskRecord;
         activeRun: RunRecord | null;
     }>;
+    private recoverRun;
     private ensureWorkspaceAvailableForWrite;
     delegate(params: {
+        intent?: unknown;
+        goal_id?: unknown;
+        inputs?: unknown;
         title?: string;
         role?: unknown;
         parent_task_id?: unknown;
@@ -29,7 +33,7 @@ export declare class SessionManager {
         reasoningEffort?: ReasoningEffort | string | null;
         caller?: CallerMetadata | null;
         timeoutMs?: number;
-    }): Promise<{
+    }, reserve?: () => void): Promise<{
         task_id: string;
         run_id: string;
         state: 'running';
@@ -65,6 +69,8 @@ export declare class SessionManager {
         waitedMs: number;
     }>;
     steer(params: {
+        inputs?: unknown;
+        expected_revision?: number;
         taskId: string;
         instruction: string;
         resetContext?: boolean;
@@ -72,16 +78,8 @@ export declare class SessionManager {
         reasoningEffort?: ReasoningEffort | string | null;
         caller?: CallerMetadata | null;
         timeoutMs?: number;
-    }): Promise<Record<string, unknown>>;
-    cancel(taskId: string): Promise<Record<string, unknown>>;
-    /**
-     * Builds a complete, redacted, backward-compatible multi-agent status board snapshot
-     * for the Passbox MCP App (`ui://passbox/board.html`).
-     */
-    getBoardSnapshot(options?: {
-        focusTaskId?: string;
-        includeDetail?: boolean;
-        runId?: string;
-        limit?: number;
-    }): Promise<PassboxBoardSnapshot>;
+    }, reserve?: () => void): Promise<Record<string, unknown>>;
+    cancel(taskId: string, expectedRunId?: string | null): Promise<Record<string, unknown>>;
+    private stopRun;
+    getBoardSnapshot(options?: BoardSnapshotOptions): Promise<PassboxBoardSnapshot>;
 }

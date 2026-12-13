@@ -6,6 +6,8 @@ import { it } from 'node:test';
 import { ArchiveStore } from '../src/observability/archive-store.js';
 import { readLiveStream, RunTelemetryReader } from '../src/session/live-stream.js';
 import { SessionManager } from '../src/session/session-manager.js';
+import { measureRunUsage, sumTokenUsage } from '../src/token-usage.js';
+import type { ExecutionStatus, TokenUsageSummary } from '../src/types.js';
 
 it('keeps native measurements on their events and the latest valid cumulative turn on the run', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'passbox-usage-'));
@@ -75,4 +77,62 @@ it('keeps measured historical runs in task totals and prompt summaries beyond th
   assert.equal(board.summary.input_tokens, 512);
   assert.deepEqual(board.task_detail?.runs_prompts[0].usage, { input_tokens: 500 });
   assert.deepEqual(board.task_detail?.selected_run_live?.usage, { input_tokens: 1, output_tokens: 0 });
+  assert.equal(board.tasks[0].runs[0].usage_note, 'no_thread');
+  assert.equal(board.summary.usage_incomplete_runs, 13);
+  assert.equal(board.summary.reasoning_output_tokens, undefined);
+});
+
+it('accounts for thread resumes, counter restarts and missing fields without inventing zeros', () => {
+  const run = (thread_id: string, snapshot?: TokenUsageSummary, status: ExecutionStatus = 'succeeded') =>
+    ({ thread_id, status, snapshot });
+  const runs = [
+    run('a', { input_tokens: 100, output_tokens: 20 }),
+    run('a', { input_tokens: 130, output_tokens: 25 }),
+    run('a', undefined, 'timed_out'),
+    run('a', { input_tokens: 140, output_tokens: 25 }),
+    run('b', { input_tokens: 12, output_tokens: 4 }),
+    run('b', { input_tokens: 3, output_tokens: 5 }),
+    run('b', { input_tokens: 10 }),
+    run('b', { input_tokens: 10, output_tokens: 8 }),
+    run('b', undefined, 'running'),
+  ];
+  const amounts = [...measureRunUsage(runs, r => r.snapshot).values()];
+  assert.deepEqual(amounts.map(r => r.usage_note), [
+    undefined, undefined, 'missing', 'gap', undefined, 'counter_reset', 'gap', 'gap', 'pending',
+  ]);
+  assert.deepEqual(amounts[1].usage, { input_tokens: 30, output_tokens: 5 });
+  assert.deepEqual(amounts[3].usage, { input_tokens: 10, output_tokens: 0 });
+  assert.deepEqual(amounts[5].usage, { input_tokens: 3, output_tokens: 1 });
+  assert.deepEqual(amounts[7].usage, { input_tokens: 0, output_tokens: 3 });
+  assert.deepEqual(sumTokenUsage(amounts.map(r => r.usage)), { input_tokens: 162, output_tokens: 33 });
+});
+
+it('keeps native cumulative snapshots separate from per-run increments across thread rotation', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'passbox-usage-increments-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const archive = new ArchiveStore(dir);
+  const task_id = 'pb_usage_resume';
+  const stamp = '2026-01-01T00:00:00Z';
+  const runs = [80, 120, 120, 45].map((input_tokens, index) => {
+    const sequence = index + 1;
+    fs.mkdirSync(archive.revisionDir(task_id, sequence), { recursive: true });
+    fs.writeFileSync(archive.revisionMetaFile(task_id, sequence), JSON.stringify({
+      usage: { input_tokens }, reported_status: 'completed', verification_status: 'not_run',
+    }));
+    return { sequence, run_id: 'run_' + sequence, thread_id: index < 3 ? 'a' : 'b',
+      mode: index === 0 ? 'initial' : index < 3 ? 'resume' : 'reset_context', instruction: 'continue',
+      started_at: stamp, finished_at: stamp, status: 'succeeded', published_revision: sequence };
+  });
+  fs.writeFileSync(archive.taskStateFile(task_id), JSON.stringify({
+    task_id, state: 'idle', objective: 'Review task', execution_workspace: dir, workspace_mode: 'snapshot',
+    contract: {}, current_revision: runs.length, created_at: stamp, updated_at: stamp, runs,
+  }));
+  const board = await new SessionManager(archive).getBoardSnapshot({ includeDetail: true, runId: 'run_2' });
+  assert.equal(board.summary.input_tokens, 165);
+  assert.equal(board.summary.usage_incomplete_runs, 0);
+  assert.deepEqual(board.tasks[0].usage, { input_tokens: 165 });
+  assert.deepEqual(board.tasks[0].runs.map(run => run.usage?.input_tokens), [80, 40, 0, 45]);
+  assert.equal(board.tasks[0].runs[1].usage_snapshot?.input_tokens, 120);
+  assert.equal(board.task_detail?.runs_prompts[1].usage?.input_tokens, 40);
+  assert.equal(board.task_detail?.selected_run_live?.usage?.input_tokens, 120);
 });

@@ -84,6 +84,17 @@ export function isProcessIdentityAlive(identity, verifyBorn = false) {
         return false;
     return row.born === 'unknown' || row.born === identity.born;
 }
+// A persisted PID may have been recycled. Only the owner of a live ChildProcess
+// can use the raw-PID path without checking a captured creation time.
+export async function terminateRecordedProcess(pid, identity) {
+    if (!pid || pid === process.pid || identity?.pid !== pid || !identity.born || identity.born === 'unknown') {
+        return false;
+    }
+    if (captureProcessIdentity(pid)?.born !== identity.born)
+        return false;
+    await terminateProcessTree(pid);
+    return true;
+}
 export async function terminateProcessTree(pid) {
     if (!Number.isInteger(pid) || pid <= 1)
         return;

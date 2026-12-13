@@ -7,8 +7,11 @@ import { redactSensitiveText } from '../observability/redact.js';
 import { sanitizeActivityItem } from '../firewall/budgets.js';
 import { buildCodexSpawnCommand, resolveCodexBinary } from './codex-binary.js';
 import { classifyExitReason, resolveEffectiveCodexModel, validateModelIdentifier, validateReasoningEffort, } from './codex-model.js';
-import { EXECUTOR_OUTPUT_JSON_SCHEMA, readAndParseExecutorReport, } from './codex-schema.js';
+import { COMPARISON_OUTPUT_JSON_SCHEMA, EXECUTOR_OUTPUT_JSON_SCHEMA, REVIEW_OUTPUT_JSON_SCHEMA, readAndParseExecutorReport, } from './codex-schema.js';
 import { terminateProcessTree } from './process-tree.js';
+export function isCliNotice(message) {
+    return typeof message === 'string' && /\bis deprecated\b|under-development features enabled|^(?:notice:\s*)?warning[:\s]/i.test(message);
+}
 function buildNativeCodexEnv() {
     const env = { ...process.env };
     // Never leak snapshot temporary GIT_INDEX_FILE into Codex's native environment
@@ -135,7 +138,9 @@ export async function runNativeCodexTurn(input) {
     const binary = resolveCodexBinary();
     const requestedModel = validateModelIdentifier(input.model);
     const requestedEffort = validateReasoningEffort(input.reasoningEffort);
-    writeAtomicJson(input.outputSchemaFile, EXECUTOR_OUTPUT_JSON_SCHEMA);
+    writeAtomicJson(input.outputSchemaFile, input.compareReport ? COMPARISON_OUTPUT_JSON_SCHEMA
+        : input.intent === 'review' || input.intent === 'investigate'
+            ? REVIEW_OUTPUT_JSON_SCHEMA : EXECUTOR_OUTPUT_JSON_SCHEMA);
     try {
         fs.rmSync(input.lastMessageFile, { force: true });
     }
@@ -262,7 +267,7 @@ export async function runNativeCodexTurn(input) {
         }
         if (type === 'error') {
             const message = String(ev.message ?? 'Codex stream error');
-            recordActivity('notice', message, 'failed');
+            recordActivity('notice', message, isCliNotice(message) ? 'info' : 'failed');
             recordNativeEvent(message);
             return;
         }
@@ -293,7 +298,7 @@ export async function runNativeCodexTurn(input) {
                             recordActivity('notice', 'agent_message emitted', status);
                         break;
                     case 'error':
-                        recordActivity('notice', summary ?? 'error', status);
+                        recordActivity('notice', summary ?? 'error', isCliNotice(item.message) ? 'info' : status);
                         break;
                 }
             }
@@ -322,7 +327,17 @@ export async function runNativeCodexTurn(input) {
         }
         if (child.stdin) {
             child.stdin.on('error', () => { });
-            child.stdin.end(input.prompt, 'utf8');
+            child.stdin.end(input.prompt, 'utf8', () => {
+                if (!child.stdin.writableFinished || child.stdin.errored)
+                    return;
+                // Losing the receipt must not crash a live worker or imply confirmed delivery.
+                try {
+                    input.onPromptSent?.();
+                }
+                catch {
+                    recordNativeEvent('Unable to persist prompt delivery. Review handoff is unconfirmed.');
+                }
+            });
         }
         const decoder = new StringDecoder('utf8');
         let lineBuf = '';

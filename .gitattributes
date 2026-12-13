@@ -1,0 +1,6 @@
+# Keep generated runtime and assembled board identical on Windows and Unix.
+/dist/**/*.js text eol=lf
+/dist/**/*.d.ts text eol=lf
+/assets/board.html text eol=lf
+/ui/board.html text eol=lf
+/ui/board.css text eol=lf

@@ -100,6 +100,20 @@ export function isProcessIdentityAlive(
   return row.born === 'unknown' || row.born === identity.born;
 }
 
+// A persisted PID may have been recycled. Only the owner of a live ChildProcess
+// can use the raw-PID path without checking a captured creation time.
+export async function terminateRecordedProcess(
+  pid: number | null,
+  identity: ProcessIdentityRecord | null | undefined
+): Promise<boolean> {
+  if (!pid || pid === process.pid || identity?.pid !== pid || !identity.born || identity.born === 'unknown') {
+    return false;
+  }
+  if (captureProcessIdentity(pid)?.born !== identity.born) return false;
+  await terminateProcessTree(pid);
+  return true;
+}
+
 export async function terminateProcessTree(pid: number | null | undefined): Promise<void> {
   if (!Number.isInteger(pid) || (pid as number) <= 1) return;
   const rootPid = pid as number;

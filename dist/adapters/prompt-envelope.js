@@ -1,16 +1,36 @@
+import { reviewMaterial } from './review-material.js';
+function handoffBrief({ goal_id, intent, inputs }) {
+    return [
+        goal_id && `Goal: ${goal_id}`,
+        ...(inputs ?? []).map(ref => {
+            if (ref.review_phase === 'independent')
+                return reviewMaterial(ref).text;
+            const source = `Input (${ref.relation}): ${ref.task_id} r${ref.revision}, tree ${ref.tree_oid}.`;
+            return ref.report_sha256 ? source + '\n' + reviewMaterial(ref).text : source;
+        }),
+        (intent === 'review' || intent === 'investigate') &&
+            `Read-only ${intent}. Use only the current machine and verify the repository location before inspecting. Inspect the supplied workspace without modifying files or deploying. ` +
+                `Report findings, coverage and limitations as separate arrays of {claim,evidence}. ` +
+                `Use blockers only for conditions preventing completion of this inspection.`,
+    ].filter(Boolean).join('\n');
+}
 export function buildInitialDelegationPrompt(params) {
     const { objective, contract, resetInstruction, existingChangedFiles } = params;
     const sections = [];
     sections.push(`# Task Objective\n${objective.trim()}`);
     const lineage = [
         params.role && 'role ' + JSON.stringify(params.role),
-        params.parent_task_id && 'parent task ' + params.parent_task_id,
+        !params.inputs?.some(r => r.review_phase === 'independent') && params.parent_task_id && 'parent task ' + params.parent_task_id,
     ].filter(Boolean);
     if (lineage.length)
         sections.push('Collaboration context: ' + lineage.join(' · ') + '.');
+    const brief = handoffBrief(params);
+    if (brief)
+        sections.push(brief);
+    const readOnly = params.intent === 'review' || params.intent === 'investigate';
     const contractLines = [];
     if (contract.expected_files && contract.expected_files.length > 0) {
-        contractLines.push(`Expected files (non-restrictive orientation hints; read or edit other files if evidence warrants):\n` +
+        contractLines.push((readOnly ? `Files to inspect:\n` : `Expected files (non-restrictive orientation hints; read or edit other files if evidence warrants):\n`) +
             contract.expected_files.map((f) => `- ${f}`).join('\n'));
     }
     if (contract.invariants && contract.invariants.length > 0) {
@@ -37,16 +57,18 @@ export function buildInitialDelegationPrompt(params) {
         sections.push(`# Updated Guidance / Verified Facts\n${resetInstruction.trim()}`);
     }
     sections.push(`# Final Response Protocol\n` +
-        `Explore, implement, and verify directly in the repository using your native tools. ` +
+        (readOnly ? `Do not edit the working tree. ` : `Explore, implement, and verify directly in the repository using your native tools. `) +
         `Return your final response strictly matching the provided JSON Schema ` +
-        `(\`status\`: "completed" | "partial" | "blocked", \`blockers\`: [{claim, evidence}], \`counter_evidence\`: [{claim, evidence}]). ` +
+        `(\`status\`: "completed" | "partial" | "blocked", \`blockers\`: [{claim, evidence}], \`counter_evidence\`: [{claim, evidence}]` +
+        (readOnly ? `, findings, coverage, limitations, each an array of {claim, evidence}` : '') + `). ` +
         `Keep each \`claim\` concise, non-redundant, and grounded in exact \`file:line\` references in \`evidence\`. ` +
         `Write \`claim\` descriptions in the same language as the Task Objective (e.g., Chinese or English) while keeping JSON keys strictly matching the schema. ` +
         `Do not mask real permission, sandbox, or environment blockers.`);
     return `${sections.join('\n\n')}\n`;
 }
-export function buildResumeSteerPrompt(instruction) {
-    return (`# Follow-up Guidance\n${instruction.trim()}\n\n` +
+export function buildResumeSteerPrompt(instruction, context = {}) {
+    const brief = handoffBrief(context);
+    return (`# Follow-up Guidance\n${instruction.trim()}\n\n` + (brief ? `${brief}\n\n` : '') +
         `Continue in the current workspace and return your final response strictly matching ` +
-        `the JSON Schema (\`status\`, \`blockers\`, \`counter_evidence\`), writing \`claim\` text in the same language as this guidance.\n`);
+        `the JSON Schema (${context.inputs?.some(r => r.review_phase === 'compare') ? 'assessments, ' : ''}\`status\`, \`blockers\`, \`counter_evidence\`${context.intent === 'review' || context.intent === 'investigate' ? ', findings, coverage, limitations' : ''}), writing \`claim\` text in the same language as this guidance.\n`);
 }

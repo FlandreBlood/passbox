@@ -30,7 +30,77 @@ export interface ExitReasonInfo {
   label_en: string;
 }
 
+export type TaskIntent = 'implement' | 'review' | 'investigate';
+export interface ReviewCounts {
+  findings: number;
+  counter_evidence: number;
+  blockers: number;
+  coverage: number;
+  limitations: number;
+}
+export interface Assessment extends ClaimItem {
+  target: string;
+  verdict: 'supported' | 'contradicted' | 'partial' | 'insufficient';
+}
+export interface ReviewHandoff {
+  phase: 'independent' | 'compare' | 'direct';
+  source_task_id: string;
+  revision: number;
+  report_sha256: string;
+  bytes: number;
+  total: ReviewCounts;
+  sent: ReviewCounts;
+  delivery: 'withheld' | 'full' | 'partial';
+  attachment?: boolean;
+  baseline_revision?: number;
+  coverage?: { expected: number; assessed: number; disputed: number; missing: string[]; invalid: number };
+}
+export interface RunVersions { server?: string; worker?: string }
+export interface TaskInput {
+  review_phase?: 'independent' | 'compare';
+  relation: 'reviews' | 'depends_on';
+  task_id: string;
+  revision: number;
+}
+export interface BoundInput extends TaskInput {
+  tree_oid: string;
+  repo_id: string;
+  report_id?: string;
+  diff_id?: string;
+  baseline_revision?: number;
+  report_sha256?: string;
+  /** Prompt-only data hydrated from the pinned revision. Never serialized into task or revision inputs. */
+  readonly analysis?: {
+    execution_status: RevisionMetadata['execution_status'];
+    reported_status: ReportedStatus;
+    verification_status: VerificationStatus;
+    review: ReviewReport;
+    blockers: ClaimItem[];
+    counter_evidence: ClaimItem[];
+  };
+}
+export interface InputStatus extends TaskInput {
+  tree_oid?: string;
+  latest_revision?: number;
+  latest_tree_oid?: string;
+  match: 'same' | 'changed' | 'unknown';
+  report_match?: 'same' | 'changed' | 'unknown';
+  report_id?: string;
+  inferred?: boolean;
+}
+export interface ReviewReport {
+  assessments?: Assessment[];
+  findings: ClaimItem[];
+  coverage: ClaimItem[];
+  limitations: ClaimItem[];
+}
+export interface CallerMeasurement {
+  measurement_id: string;
+  source: string;
+  tokens: TokenUsageSummary;
+}
 export interface CallerMetadata {
+  usage?: CallerMeasurement;
   agent?: string;
   model?: string;
   session_id?: string;
@@ -66,6 +136,8 @@ export interface VerifyCommandSpec {
 }
 
 export interface TaskLineage {
+  intent?: TaskIntent;
+  goal_id?: string;
   role?: string;
   parent_task_id?: string;
 }
@@ -84,11 +156,14 @@ export type VerificationStatus = 'passed' | 'failed' | 'timed_out' | 'error' | '
 export type TaskLifecycleState = 'running' | 'idle';
 
 export interface ClaimItem {
+  evidence_links?: Array<{ start: number; end: number; link: BoardFileLink }>;
+  truncated?: boolean;
   claim: string;
   evidence?: string | null;
 }
 
 export interface ExecutorFinalReport {
+  review?: ReviewReport;
   status: 'completed' | 'partial' | 'blocked';
   blockers: ClaimItem[];
   counter_evidence: ClaimItem[];
@@ -137,7 +212,7 @@ export interface SnapshotCapture {
   tree_oid: string;
   head_oid: string | null;
   captured_at: string;
-  dirty_entry_count: number;
+  dirty_entry_count: number | null;
   scope_notes: string[];
 }
 
@@ -148,6 +223,7 @@ export interface RecallArtifactKindMap {
   raw_trace: string;
   report?: string;
   exec_diff?: string;
+  execution_diff?: string;
   verify_side_effect_diff?: string;
   range_diff?: string;
 }
@@ -165,10 +241,12 @@ export interface RecallIndexEntry {
     | 'report'
     | 'diagnostic'
     | 'exec_diff'
+    | 'execution_diff'
     | 'verify_side_effect_diff'
     | 'range_diff';
   file_path_rel: string;
   target_path?: string;
+  patch_format?: 'verbatim';
   byte_length: number;
   created_at: string;
 }
@@ -196,17 +274,24 @@ export interface RunActivityItem {
 }
 
 export interface RevisionMetadata {
+  runtime?: RunVersions;
+  handoff?: ReviewHandoff;
+  evidence_incomplete?: boolean;
+  inputs?: BoundInput[];
+  review?: ReviewReport;
   task_id: string;
   run_id: string;
   revision: number;
   published_at: string;
   from_tree_oid: string;
+  pre_run_tree_oid?: string;
   exec_tree_oid: string;
   final_tree_oid: string;
   baseline_tree_oid: string;
   execution_status: Exclude<ExecutionStatus, 'running'>;
   reported_status: ReportedStatus;
   verification_status: VerificationStatus;
+  verification_not_run_reason?: 'not_configured' | 'disabled' | 'canceled' | 'skipped' | 'recovery';
   exit_code?: number | null;
   exit_reason?: ExitReasonInfo | null;
   duration_ms?: number | null;
@@ -219,6 +304,8 @@ export interface RevisionMetadata {
   delta_files: ChangedFileEntry[];
   exec_delta_totals?: DiffTotals;
   exec_delta_files?: ChangedFileEntry[];
+  execution_delta_totals?: DiffTotals;
+  execution_delta_files?: ChangedFileEntry[];
   unexpected_files: string[];
   guard_signals: GuardSignals;
   external_drift_files: string[];
@@ -240,6 +327,9 @@ export interface ProcessIdentityRecord {
 }
 
 export interface QueuedSteerRecord {
+  inputs?: BoundInput[];
+  timeout_ms?: number;
+  expected_revision?: number;
   instruction: string;
   reset_context: boolean;
   queued_at: string;
@@ -256,6 +346,12 @@ export interface QueuedSteerPreview {
 }
 
 export interface RunRecord {
+  runtime?: RunVersions;
+  handoff?: ReviewHandoff;
+  inputs?: BoundInput[];
+  timeout_ms?: number;
+  recovery_reason?: string;
+  target_identity?: ProcessIdentityRecord | null;
   run_id: string;
   task_id: string;
   sequence: number;
@@ -286,6 +382,8 @@ export interface RunRecord {
 }
 
 export interface TaskRecord extends TaskLineage {
+  caller_measurements?: CallerMeasurement[];
+  queue_blocked_reason?: string;
   title?: string;
   task_id: string;
   objective: string;
@@ -353,6 +451,7 @@ export interface SubagentSummary {
 }
 
 export interface LiveEntry {
+  report_counts?: ReviewCounts;
   key: string;
   kind: string;
   usage?: TokenUsageSummary;
@@ -420,8 +519,24 @@ export interface BoardExecutorRow {
   exit_reason: ExitReasonInfo;
 }
 
+export type BoardUsageNote = 'pending' | 'missing' | 'gap' | 'counter_reset' | 'no_thread';
+
 export interface BoardRevisionDetail {
+  runtime?: RunVersions;
+  handoff?: ReviewHandoff;
+  review_counts?: ReviewCounts;
+  failure_code?: 'codex_output_reparse_point' | 'codex_cli_not_found' | 'codex_binary_unavailable';
+  preview_truncated?: boolean;
+  verification_command_count?: number;
   run_id: string;
+  inputs?: InputStatus[];
+  timeout_ms?: number;
+  recovery_reason?: string;
+  evidence_incomplete?: boolean;
+  execution_delta_totals?: DiffTotals;
+  verification_not_run_reason?: RevisionMetadata['verification_not_run_reason'];
+  review?: ReviewReport;
+  recall_ids?: RecallArtifactKindMap;
   sequence: number;
   mode: RunRecord['mode'];
   revision: number | null;
@@ -440,7 +555,7 @@ export interface BoardRevisionDetail {
   instruction_excerpt: string;
   delta_totals: DiffTotals | null;
   ledger_totals: DiffTotals | null;
-  delta_files: Array<Pick<ChangedFileEntry, 'path' | 'status' | 'insertions' | 'deletions'> & {
+  delta_files: Array<Pick<ChangedFileEntry, 'path' | 'status' | 'insertions' | 'deletions' | 'recall_id'> & {
     file_link: BoardFileLink | null;
   }>;
   unexpected_files: string[];
@@ -452,7 +567,10 @@ export interface BoardRevisionDetail {
   activities: RunActivityItem[];
   activities_omitted_count: number;
   native_events: NativeHarnessEventClaim[];
+  /** Increment since this thread's preceding measurement, not its cumulative snapshot. */
   usage: TokenUsageSummary | null;
+  usage_snapshot?: TokenUsageSummary;
+  usage_note?: BoardUsageNote;
   error_summary: string | null;
 }
 
@@ -465,7 +583,9 @@ export interface BoardTaskDetail {
   contract_truncated?: boolean;
   selected_run_id: string | null;
   runs_prompts: Array<Pick<RunRecord, 'run_id' | 'sequence' | 'mode'> & {
+    revision?: number | null;
     usage?: TokenUsageSummary;
+    usage_note?: BoardUsageNote;
     instruction_full: string;
     instruction_truncated: boolean;
   }>;
@@ -476,6 +596,9 @@ export interface BoardTaskDetail {
 }
 
 export interface BoardTaskItem extends TaskLineage {
+  needs_attention?: boolean;
+  usage_incomplete?: boolean;
+  queue_blocked_reason?: string;
   execution_workspace?: string;
   queued_steers?: QueuedSteerPreview[];
   queued_steers_count?: number;
@@ -497,6 +620,10 @@ export interface BoardTaskItem extends TaskLineage {
 }
 
 export interface PassboxBoardSnapshot {
+  server_version?: string;
+  board_clamped?: boolean;
+  goal_summary?: { goal_id: string; total: number; running: number; attention: number };
+  page?: { filter: UiPreferences['filter']; offset: number; limit: number; total: number; has_more: boolean };
   prefs?: UiPreferences;
   task_detail?: BoardTaskDetail;
   generated_at: string;
@@ -506,7 +633,13 @@ export interface PassboxBoardSnapshot {
     model_source: ModelSource;
     reasoning_effort: string | null;
   };
-  summary: Required<TokenUsageSummary> & {
+  summary: TokenUsageSummary & {
+    attention_tasks?: number;
+    usage_incomplete_runs?: number;
+    caller_usage?: TokenUsageSummary;
+    latest_task?: Pick<BoardTaskItem, 'task_id' | 'state' | 'current_revision'> & {
+      executor: Pick<BoardExecutorRow, 'phase'>;
+    };
     total_tasks: number;
     running_tasks: number;
     idle_tasks: number;

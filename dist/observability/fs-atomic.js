@@ -161,6 +161,8 @@ export function withDirectoryLock(lockDir, fn, timeoutMs = 10000) {
         }
     }
 }
+export class StateLockTimeout extends Error {
+}
 export async function withDirectoryLockAsync(lockDir, fn, timeoutMs = 15000) {
     fs.mkdirSync(path.dirname(lockDir), { recursive: true });
     const ownerToken = `owner-${process.pid}-${randomUUID()}`;
@@ -185,7 +187,7 @@ export async function withDirectoryLockAsync(lockDir, fn, timeoutMs = 15000) {
             }
             tryReapStaleLock(lockDir);
             if (Date.now() >= deadline) {
-                throw new Error(`Timed out acquiring Passbox state lock (${lastCode || 'contended'}): ${lockDir}`);
+                throw new StateLockTimeout(`Timed out acquiring Passbox state lock (${lastCode || 'contended'}): ${lockDir}`);
             }
             await new Promise((resolve) => setTimeout(resolve, 12));
         }

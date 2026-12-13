@@ -6,14 +6,19 @@ import { DEFAULT_UI_PREFS, UI_PREF_VALUES } from '../types.js';
 import { readJsonWithRetry, withDirectoryLock, writeAtomicJson, writeAtomicText } from './fs-atomic.js';
 import { redactSensitiveText } from './redact.js';
 import { sanitizeActivityItem } from '../firewall/budgets.js';
+import { splitUnifiedDiffByFile } from '../evidence/diff-analyzer.js';
 export function resolvePluginDataDir(explicitDataDir) {
     const raw = explicitDataDir ||
         process.env.PASSBOX_DATA_DIR ||
         process.env.PLUGIN_DATA ||
         path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'passbox');
     const resolved = path.resolve(raw);
-    fs.mkdirSync(resolved, { recursive: true });
-    return resolved;
+    if (!fs.existsSync(resolved))
+        fs.mkdirSync(resolved, { recursive: true });
+    // A migrated PLUGIN_DATA can traverse multiple Windows junctions. Pin only
+    // the configured root, before constructing worker, lock and Codex -o paths.
+    // Do not follow links inside tasks or redirect output to another archive.
+    return fs.realpathSync.native(resolved);
 }
 export function shortHash(input, len = 10) {
     return createHash('sha256').update(input, 'utf8').digest('hex').slice(0, len);
@@ -46,8 +51,58 @@ export function sliceUtf8BufferAligned(buf, startByte, maxBytes) {
         nextOffset: end,
     };
 }
+function readWindow(fd, offset, length) {
+    const buf = Buffer.allocUnsafe(length);
+    let filled = 0;
+    while (filled < length) {
+        const n = fs.readSync(fd, buf, filled, length - filled, offset + filled);
+        if (n === 0)
+            throw new Error('Unexpected end of immutable recall artifact.');
+        filled += n;
+    }
+    return buf;
+}
+// Older file_diff entries were written with normalized line endings and
+// trimEnd(). Index their intact parent patch once without rewriting history or
+// holding the whole artifact in memory. Repeated pages then use direct seeks.
+function indexLegacyPatch(file) {
+    const ranges = new Map();
+    const fd = fs.openSync(file, 'r');
+    try {
+        const size = fs.fstatSync(fd).size;
+        const marker = Buffer.from('\ndiff --git ');
+        const starts = [0];
+        for (let pos = 0; pos < size;) {
+            const chunk = readWindow(fd, pos, Math.min(64 * 1024, size - pos));
+            for (let i = chunk.indexOf(marker); i >= 0; i = chunk.indexOf(marker, i + marker.length)) {
+                starts.push(pos + i + 1);
+            }
+            if (pos + chunk.length >= size)
+                break;
+            pos += chunk.length - (marker.length - 1);
+        }
+        for (const [i, start] of starts.entries()) {
+            const length = (starts[i + 1] ?? size) - start;
+            const header = readWindow(fd, start, Math.min(length, 16 * 1024));
+            const key = splitUnifiedDiffByFile(header.toString('utf8')).keys().next().value;
+            if (!key)
+                continue;
+            const previous = ranges.get(key);
+            if (previous && previous.start + previous.length === start)
+                previous.length += length;
+            else
+                ranges.set(key, { start, length });
+        }
+        return ranges;
+    }
+    finally {
+        fs.closeSync(fd);
+    }
+}
 export class ArchiveStore {
     dataDir;
+    legacyRanges = new Map();
+    roots = new Map();
     constructor(explicitDataDir) {
         this.dataDir = resolvePluginDataDir(explicitDataDir);
     }
@@ -79,21 +134,19 @@ export class ArchiveStore {
             return prefs;
         });
     }
-    tasksRootDir() {
-        const p = path.join(this.dataDir, 'tasks');
-        fs.mkdirSync(p, { recursive: true });
-        return p;
+    root(name) {
+        const cached = this.roots.get(name);
+        if (cached)
+            return cached;
+        const dir = path.join(this.dataDir, name);
+        if (!fs.existsSync(dir))
+            fs.mkdirSync(dir, { recursive: true });
+        this.roots.set(name, dir);
+        return dir;
     }
-    worktreesRootDir() {
-        const p = path.join(this.dataDir, 'worktrees');
-        fs.mkdirSync(p, { recursive: true });
-        return p;
-    }
-    recallRegistryDir() {
-        const p = path.join(this.dataDir, 'recall');
-        fs.mkdirSync(p, { recursive: true });
-        return p;
-    }
+    tasksRootDir() { return this.root('tasks'); }
+    worktreesRootDir() { return this.root('worktrees'); }
+    recallRegistryDir() { return this.root('recall'); }
     globalLockDir() {
         return path.join(this.dataDir, 'locks', 'workspace-registry.lock');
     }
@@ -251,7 +304,7 @@ export class ArchiveStore {
         return id;
     }
     publishImmutableRevision(input) {
-        const { taskId, revision, ledgerPatch, deltaPatch, perFilePatches, ledgerPerFilePatches, deltaPerFilePatches, execDeltaPatch, verifySideEffectPatch, verifyLogs, verifyLogSourceFile, rawTraceSourceFile, metadataWithoutRecall, } = input;
+        const { taskId, revision, ledgerPatch, deltaPatch, perFilePatches, ledgerPerFilePatches, deltaPerFilePatches, execDeltaPatch, executionPatch, verifySideEffectPatch, verifyLogs, verifyLogSourceFile, rawTraceSourceFile, metadataWithoutRecall, } = input;
         const revDir = this.revisionDir(taskId, revision);
         const ledgerFilesDir = path.join(revDir, 'files', 'ledger');
         const deltaFilesDir = path.join(revDir, 'files', 'delta');
@@ -337,6 +390,29 @@ export class ArchiveStore {
                 created_at: now,
             });
         }
+        let executionDiffRecallId;
+        if (executionPatch !== undefined) {
+            // Most runs have no drift and can reference an already immutable patch.
+            let file = deltaFile;
+            if (executionPatch !== deltaPatch) {
+                if (executionPatch === execDeltaPatch)
+                    file = path.join(revDir, 'exec_delta.diff');
+                else {
+                    file = path.join(revDir, 'execution.diff');
+                    writeAtomicText(file, executionPatch);
+                }
+            }
+            executionDiffRecallId = `rc_${taskId}_r${revision}_execution_diff`;
+            this.registerRecallEntry({
+                recall_id: executionDiffRecallId,
+                task_id: taskId,
+                revision,
+                kind: 'execution_diff',
+                file_path_rel: path.relative(this.dataDir, file),
+                byte_length: Buffer.byteLength(executionPatch, 'utf8'),
+                created_at: now,
+            });
+        }
         let verifySideEffectRecallId;
         if (verifySideEffectPatch !== undefined) {
             const verifyDiffFile = path.join(revDir, 'verify_side_effect.diff');
@@ -365,6 +441,7 @@ export class ArchiveStore {
                 task_id: taskId,
                 revision,
                 kind: 'file_diff',
+                patch_format: 'verbatim',
                 target_path: targetPath,
                 file_path_rel: path.relative(this.dataDir, fileDiffPath),
                 byte_length: Buffer.byteLength(patchText, 'utf8'),
@@ -381,6 +458,7 @@ export class ArchiveStore {
                 task_id: taskId,
                 revision,
                 kind: 'file_diff',
+                patch_format: 'verbatim',
                 target_path: targetPath,
                 file_path_rel: path.relative(this.dataDir, fileDiffPath),
                 byte_length: Buffer.byteLength(patchText, 'utf8'),
@@ -402,6 +480,7 @@ export class ArchiveStore {
             reported_status: metadataWithoutRecall.reported_status,
             blockers: redactedBlockers,
             counter_evidence: redactedCounterEvidence,
+            ...(metadataWithoutRecall.review && { review: metadataWithoutRecall.review }),
         };
         const reportJsonText = `${JSON.stringify(reportPayload, null, 2)}\n`;
         const reportFile = path.join(revDir, 'report.json');
@@ -433,6 +512,7 @@ export class ArchiveStore {
                 raw_trace: traceRecallId,
                 report: reportRecallId,
                 ...(execDiffRecallId ? { exec_diff: execDiffRecallId } : {}),
+                ...(executionDiffRecallId ? { execution_diff: executionDiffRecallId } : {}),
                 ...(verifySideEffectRecallId ? { verify_side_effect_diff: verifySideEffectRecallId } : {}),
             },
         };
@@ -477,6 +557,7 @@ export class ArchiveStore {
                 task_id: taskId,
                 revision: toRevision,
                 kind: 'file_diff',
+                patch_format: 'verbatim',
                 target_path: targetPath,
                 file_path_rel: path.relative(this.dataDir, fileDiffPath),
                 byte_length: Buffer.byteLength(patchText, 'utf8'),
@@ -503,6 +584,25 @@ export class ArchiveStore {
         const revDir = this.revisionDir(taskId, revision);
         const scopedDir = path.join(revDir, 'files', scope);
         const legacyDir = path.join(revDir, 'files');
+        // All files in a revision use the same writer. Check one entry and use the
+        // intact full patch for old previews rather than a whitespace-trimmed copy.
+        if (paths.length) {
+            const id = scope === 'ledger' ? this.makeLedgerFileRecallId(taskId, revision, paths[0])
+                : this.makeDeltaFileRecallId(taskId, revision, paths[0]);
+            const registry = path.join(this.recallRegistryDir(), `${id}.json`);
+            if (!fs.existsSync(registry) || !readJsonWithRetry(registry).patch_format) {
+                const raw = this.readRevisionDiffText(taskId, revision, scope === 'ledger');
+                if (raw) {
+                    const canonical = splitUnifiedDiffByFile(raw);
+                    for (const p of paths) {
+                        const patch = canonical.get(p);
+                        if (patch)
+                            out.set(p, patch);
+                    }
+                    return out;
+                }
+            }
+        }
         for (const p of paths) {
             const hashName = `${shortHash(p, 8)}.diff`;
             const scopedFile = path.join(scopedDir, hashName);
@@ -515,6 +615,34 @@ export class ArchiveStore {
             }
         }
         return out;
+    }
+    legacyFileRange(file, entry) {
+        if (entry.kind !== 'file_diff' || !entry.target_path || entry.patch_format === 'verbatim')
+            return;
+        const parent = path.dirname(file);
+        const scope = path.basename(parent);
+        let source;
+        if (scope === 'ledger' || scope === 'delta') {
+            source = path.resolve(parent, '../..', `${scope}.diff`);
+        }
+        else if (scope === 'files') {
+            const isRange = /_to_r\d+_file_/.test(entry.recall_id);
+            source = path.resolve(parent, '..', isRange ? 'range.diff' : 'delta.diff');
+        }
+        else
+            return;
+        const rel = path.relative(this.dataDir, source);
+        if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(source))
+            return;
+        let ranges = this.legacyRanges.get(source);
+        if (!ranges) {
+            ranges = indexLegacyPatch(source);
+            if (this.legacyRanges.size >= 4)
+                this.legacyRanges.delete(this.legacyRanges.keys().next().value);
+            this.legacyRanges.set(source, ranges);
+        }
+        const range = ranges.get(entry.target_path);
+        return range && { ...range, file: source };
     }
     paginateRecall(recallId, cursor, maxContentBytes = 6144) {
         if (!/^[A-Za-z0-9_-]{4,128}$/.test(recallId)) {
@@ -530,7 +658,8 @@ export class ArchiveStore {
         if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
             throw new Error(`Security violation: recall artifact outside data directory.`);
         }
-        if (!fs.existsSync(absPath)) {
+        const legacy = this.legacyFileRange(absPath, entry);
+        if (!legacy && !fs.existsSync(absPath)) {
             throw new Error(`Recall artifact missing on disk for "${recallId}".`);
         }
         let startOffset = 0;
@@ -540,11 +669,28 @@ export class ArchiveStore {
                 throw new Error(`Invalid pagination cursor "${cursor}". Expected "offset:<bytes>".`);
             }
             startOffset = Number(m[1]);
+            if (!Number.isSafeInteger(startOffset))
+                throw new Error('Invalid pagination cursor offset.');
         }
-        const buf = fs.readFileSync(absPath);
-        const safeBudget = Math.max(32, Math.min(maxContentBytes, 28 * 1024));
-        const { text, nextOffset } = sliceUtf8BufferAligned(buf, startOffset, safeBudget);
-        const hasMore = nextOffset < buf.length;
+        const safeBudget = Math.max(32, Math.min(Math.floor(maxContentBytes), 28 * 1024));
+        const fd = fs.openSync(legacy?.file ?? absPath, 'r');
+        let totalBytes;
+        let buf;
+        try {
+            totalBytes = legacy?.length ?? fs.fstatSync(fd).size;
+            startOffset = Math.min(startOffset, totalBytes);
+            // One extra byte distinguishes a complete trailing character from a
+            // split multibyte sequence. Never decode an unaligned user cursor.
+            buf = readWindow(fd, (legacy?.start ?? 0) + startOffset, Math.min(totalBytes - startOffset, safeBudget + 1));
+        }
+        finally {
+            fs.closeSync(fd);
+        }
+        if (buf.length && (buf[0] & 0xc0) === 0x80)
+            throw new Error('Invalid pagination cursor: not a UTF-8 boundary.');
+        const { text, nextOffset: consumed } = sliceUtf8BufferAligned(buf, 0, safeBudget);
+        const nextOffset = startOffset + consumed;
+        const hasMore = nextOffset < totalBytes;
         return {
             recall_id: entry.recall_id,
             task_id: entry.task_id,
@@ -555,7 +701,7 @@ export class ArchiveStore {
             cursor: `offset:${startOffset}`,
             next_cursor: hasMore ? `offset:${nextOffset}` : null,
             has_more: hasMore,
-            total_bytes: buf.length,
+            total_bytes: totalBytes,
             returned_bytes: Buffer.byteLength(text, 'utf8'),
         };
     }

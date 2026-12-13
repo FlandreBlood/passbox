@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { redactSensitiveText } from '../observability/redact.js';
 export const DEFAULT_BUDGETS = {
     statusBytes: 512,
@@ -37,17 +38,15 @@ export function summarizeQueuedSteers(task) {
 export function utf8ByteLength(text) {
     return Buffer.byteLength(text, 'utf8');
 }
-/**
- * Maximum JSON-RPC 2.0 MCP envelope overhead around `content[0].text`:
- * `{"jsonrpc":"2.0","id":...,"result":{"isError":true,"content":[{"type":"text","text":"..."}]}}\n`
- */
+/** Minimum allowance around `content[0].text` for short IDs and direct calls. */
 export const MCP_ENVELOPE_OVERHEAD_BYTES = 128;
-/**
- * Returns an exact upper-bound byte count of the final serialized MCP JSON-RPC line
- * after `JSON.stringify` escapes the inner tool text into `content[0].text`.
- */
+const requestEnvelope = new AsyncLocalStorage();
+/** Concurrent requests may use different escaped IDs and transport framing. */
+export function withEnvelopeOverhead(bytes, fn) {
+    return requestEnvelope.run(Math.max(MCP_ENVELOPE_OVERHEAD_BYTES, bytes), fn);
+}
 export function mcpWireSerializedBytes(innerText) {
-    return utf8ByteLength(JSON.stringify(innerText)) + MCP_ENVELOPE_OVERHEAD_BYTES;
+    return utf8ByteLength(JSON.stringify(innerText)) + (requestEnvelope.getStore() ?? MCP_ENVELOPE_OVERHEAD_BYTES);
 }
 export function truncateUtf8ByBytes(input, maxBytes) {
     if (!input || maxBytes <= 0) {
@@ -148,7 +147,7 @@ export function serializeWithinBudget(payload, maxBytes, fallbackBuilder) {
     if (mcpWireSerializedBytes(fallbackJson) <= cap) {
         return fallbackJson;
     }
-    // Last-resort ultra-minimal deterministic envelope guaranteed under 512 wire bytes
+    // Keep identifiers when the caller's escaped request ID leaves enough room.
     const minimal = {
         truncated: true,
         budget_exceeded: true,
@@ -156,5 +155,8 @@ export function serializeWithinBudget(payload, maxBytes, fallbackBuilder) {
         revision: typeof payload.revision === 'number' ? payload.revision : undefined,
         recall_id: typeof payload.recall_id === 'string' ? payload.recall_id.slice(0, 64) : undefined,
     };
-    return JSON.stringify(minimal);
+    const short = JSON.stringify(minimal);
+    if (mcpWireSerializedBytes(short) <= cap)
+        return short;
+    return JSON.stringify({ truncated: true, budget_exceeded: true });
 }

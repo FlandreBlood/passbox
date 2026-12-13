@@ -1,6 +1,7 @@
 import type { BudgetOptions, RunRecord, TaskRecord } from '../types.js';
 import type { ArchiveStore } from '../observability/archive-store.js';
 import type { PassboxBoardSnapshot } from '../session/session-manager.js';
+export declare function codexFailureCode(run: RunRecord | null | undefined): "codex_output_reparse_point" | "codex_cli_not_found" | "codex_binary_unavailable" | undefined;
 export declare class EvidenceFirewall {
     private readonly archive;
     constructor(archive: ArchiveStore);

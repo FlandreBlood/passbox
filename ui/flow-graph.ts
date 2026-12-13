@@ -12,6 +12,10 @@ export interface FlowNode {
   taskId?: string;
   runId?: string;
   outcomes?: Outcomes;
+  handoff?: NonNullable<BoardRevisionDetail['inputs']>[number];
+  reviewPhase?: NonNullable<BoardRevisionDetail['handoff']>['phase'];
+  role?: string;
+  revision?: number | null;
   usage?: TokenUsageSummary;
   lane?: FlowLane;
   x: number;
@@ -61,12 +65,19 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
   }
 
   if (scope === 'fleet') {
-    const middle = (tasks.length - 1) * row / 2;
     const byId = new Map(tasks.map((t, index) => [t.task_id, { task: t, index }]));
     const nodes = new Map<string, FlowNode>();
     const hosts = new Map<string, FlowNode>();
-    const parents = new Map(tasks.flatMap(t => t.parent_task_id && byId.has(t.parent_task_id)
-      ? [[t.task_id, t.parent_task_id] as const] : []));
+    const parents = new Map<string, string>();
+    const inputs = (t: BoardTaskItem) => t.runs.at(-1)?.inputs ?? [];
+    for (const t of tasks) {
+      const ref = inputs(t).find(i => i.relation === 'reviews' && byId.has(i.task_id)) ?? inputs(t).find(i => byId.has(i.task_id));
+      const parent = ref?.task_id ?? t.parent_task_id;
+      if (parent && byId.has(parent)) parents.set(t.task_id, parent);
+    }
+    const edgeLabel = (i: NonNullable<BoardRevisionDetail['inputs']>[number]) =>
+      (i.relation === 'reviews' ? 'Review ' : 'Input ') + (i.revision ? 'r' + i.revision : '?') +
+      (i.match === 'changed' ? ' → r' + i.latest_revision : i.match === 'unknown' ? ' ?' : '');
     // Every member of a cycle becomes a root, regardless of fleet order.
     const checked = new Set<string>();
     for (const id of parents.keys()) {
@@ -101,26 +112,48 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
       }
       const latest = t.runs.at(-1);
       const node = add({ id: 'task/' + t.task_id, taskId: t.task_id, kind: t.workspace_mode, label: t.title,
+        handoff: inputs(t).find(i => i.relation === 'reviews') ?? inputs(t)[0], reviewPhase: latest?.handoff?.phase,
+        role: t.role || t.intent, revision: latest?.revision,
         detail: [t.role, t.workspace_mode, t.executor.phase, t.ledger_totals.files_changed + ' files'].filter(Boolean).join(' · '),
         usage: taskUsage(t), outcomes: outcomes(latest), active: t.state === 'running', x: source.x + column, y: index * row });
       nodes.set(t.task_id, node);
       if (source.kind === 'coordinator') source.active ||= node.active;
-      link(source, node);
+      const ref = inputs(t).find(i => i.task_id === parent);
+      link(source, node, node.active, ref && edgeLabel(ref));
       return node;
     }
     tasks.forEach(place);
+    for (const t of tasks) for (const i of inputs(t)) {
+      const upstream = nodes.get(i.task_id);
+      if (!upstream || i.task_id === t.task_id || i.task_id === parents.get(t.task_id)) continue;
+      const downstream = nodes.get(t.task_id)!;
+      link(upstream, downstream, t.state === 'running', edgeLabel(i));
+      hasVisibleChildren.add(i.task_id);
+    }
+    // Align parallel stages by dependency depth. Keep unrelated branches apart.
+    const columns = new Map<number, FlowNode[]>();
+    for (const node of graph.nodes) {
+      const group = columns.get(node.x) ?? [];
+      group.push(node);
+      columns.set(node.x, group);
+    }
+    const tallest = Math.max(...[...columns.values()].map(group => group.length));
+    const middle = (tallest - 1) * row / 2;
+    graph.height = 2 * middle + NODE_HEIGHT;
+    for (const group of columns.values()) {
+      group.forEach((n, i) => { n.y = middle + (i - (group.length - 1) / 2) * row; });
+    }
     const firewall = add({ id: 'firewall', kind: 'firewall', label: 'Evidence Firewall', detail: 'Execution · Report · Verify',
       active: false, x: graph.width - NODE_WIDTH + column, y: middle });
     for (const [id, node] of nodes) {
       if (!hasVisibleChildren.has(id)) link(node, firewall, node.active);
     }
-    if (hosts.size === 1) [...hosts.values()][0].y = middle;
     return graph;
   }
 
   const host = coordinator(task, 0);
   const detail = board?.task_detail?.task_id === task.task_id ? board.task_detail : undefined;
-  const rounds = new Map<string, Pick<BoardRevisionDetail, 'sequence' | 'mode' | 'run_id'> & { usage?: TokenUsageSummary | null }>();
+  const rounds = new Map<string, Pick<BoardRevisionDetail, 'sequence' | 'mode' | 'run_id'> & { usage?: TokenUsageSummary | null; usage_note?: string }>();
   for (const r of [...(detail?.runs_prompts ?? []), ...task.runs]) rounds.set(r.run_id, r);
   const history = [...rounds.values()].sort((a, b) => a.sequence - b.sequence);
   const selectedId = options.runId ?? detail?.selected_run_id ?? history.at(-1)?.run_id;
@@ -133,7 +166,8 @@ export function buildFlowGraph(board: PassboxBoardSnapshot | null, options: {
     const run = task.runs.find(item => item.run_id === r.run_id);
     const node = add({ id: runNodeId(task.task_id, r.run_id), taskId: task.task_id, runId: r.run_id, kind: 'run',
       label: 'Run ' + r.sequence, detail: r.mode + (run?.resolved_model ? ' · ' + run.resolved_model : ''),
-      usage: r.usage ?? (r.run_id === selectedId ? live?.usage : undefined),
+      reviewPhase: run?.handoff?.phase,
+      usage: r.usage ?? (!r.usage_note && r.run_id === selectedId ? live?.usage : undefined),
       active: run?.execution_status === 'running', outcomes: outcomes(run), x: 0, y: (index + 1) * row });
     link(previous, node, node.active, r.mode === 'reset_context' ? 'Reset' : r.mode === 'resume' ? 'Steer' : undefined);
     previous = node;

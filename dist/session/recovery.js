@@ -1,0 +1,56 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { isProcessIdentityAlive } from '../adapters/index.js';
+import { readJsonWithRetry, redactSensitiveText, writeAtomicJson } from '../observability/index.js';
+import { StateLockTimeout, withDirectoryLockAsync } from '../observability/fs-atomic.js';
+import { redactArgv } from '../observability/redact.js';
+// One worker or one reconciler owns the run. Never wait behind a long-running CLI
+// from a status request. The short task.json lock remains available to cancel/steer.
+export async function withRunLease(runDir, work) {
+    let acquired = false;
+    try {
+        await withDirectoryLockAsync(path.join(runDir, 'writer.lock'), async () => {
+            acquired = true;
+            await work();
+        }, 50);
+    }
+    catch (error) {
+        if (acquired || !(error instanceof StateLockTimeout))
+            throw error;
+    }
+}
+export function targetStillRunning(run) {
+    if (!run.target_pid)
+        return false;
+    const identity = run.target_identity?.pid === run.target_pid
+        ? run.target_identity : { pid: run.target_pid, born: 'unknown' };
+    return isProcessIdentityAlive(identity, true);
+}
+// Persist before the first external verification command, then atomically replace
+// only after the complete result exists. Absence of a result is never permission to retry.
+export function saveCheckpoint(runDir, params, snapshot, outcome, finalSnapshot) {
+    const { executionStatus, exitCode, exitReason, durationMs, usage, resolvedModel, modelSource, reasoningEffort, nativeEvents, reportedStatus, blockers, counterEvidence, review } = params;
+    const checkpoint = {
+        execution: { executionStatus, exitCode, exitReason, durationMs, usage, resolvedModel, modelSource,
+            reasoningEffort, reportedStatus, blockers, counterEvidence, review,
+            nativeEvents: nativeEvents.map(e => ({ ...e, message: redactSensitiveText(e.message) })) },
+        snapshot, finalSnapshot,
+        verification: outcome && {
+            ...outcome,
+            results: outcome.results.map(result => ({ ...result, argv: redactArgv(result.argv) })),
+        },
+    };
+    writeAtomicJson(path.join(runDir, 'finalization.json'), checkpoint);
+}
+export function readCheckpoint(runDir) {
+    const file = path.join(runDir, 'finalization.json');
+    if (!fs.existsSync(file))
+        return undefined;
+    const saved = readJsonWithRetry(file);
+    if (!saved?.snapshot?.tree_oid || !Array.isArray(saved.execution?.nativeEvents) ||
+        !Array.isArray(saved.execution?.blockers) || !Array.isArray(saved.execution?.counterEvidence) ||
+        (saved.verification && !Array.isArray(saved.verification.results))) {
+        throw new Error('Invalid finalization checkpoint.');
+    }
+    return saved;
+}

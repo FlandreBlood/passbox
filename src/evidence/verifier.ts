@@ -5,7 +5,7 @@ import { StringDecoder } from 'node:string_decoder';
 import type { VerificationStatus, VerifyCommandResult, VerifyCommandSpec } from '../types.js';
 import { terminateProcessTree } from '../adapters/process-tree.js';
 import { buildCleanGitEnv } from './git-snapshot.js';
-import { redactSensitiveText } from '../observability/redact.js';
+import { redactArgv, redactSensitiveText } from '../observability/redact.js';
 
 export interface VerificationRunOptions {
   signal?: AbortSignal;
@@ -78,6 +78,7 @@ export function prepareSafeArgvSpawn(
 function runSingleVerifyCommand(
   workspaceRoot: string,
   spec: VerifyCommandSpec,
+  displayArgv: string[],
   index: number,
   options?: VerificationRunOptions
 ): Promise<{ result: VerifyCommandResult; fullLogBlock: string; aborted: boolean; truncated: boolean }> {
@@ -89,8 +90,8 @@ function runSingleVerifyCommand(
       : workspaceRoot;
     const relCheck = path.relative(workspaceRoot, targetCwd);
     if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
-      const msg = `verify_commands[${index}] cwd_rel "${spec.cwd_rel}" escapes workspace.`;
-      const fullLogBlock = `=== verify[${index}]: ${JSON.stringify(spec.argv)} ===\nERROR: ${msg}\n`;
+      const msg = `verify_commands[${index}] cwd_rel "${redactSensitiveText(spec.cwd_rel ?? '')}" escapes workspace.`;
+      const fullLogBlock = `=== verify[${index}]: ${JSON.stringify(displayArgv)} ===\nERROR: ${msg}\n`;
       if (options?.logFilePath) {
         try {
           fs.appendFileSync(options.logFilePath, fullLogBlock, 'utf8');
@@ -99,7 +100,7 @@ function runSingleVerifyCommand(
       resolve({
         result: {
           index,
-          argv: spec.argv,
+          argv: displayArgv,
           exit_code: null,
           timed_out: false,
           spawn_error: msg,
@@ -117,8 +118,8 @@ function runSingleVerifyCommand(
     try {
       prepared = prepareSafeArgvSpawn(spec.argv);
     } catch (err: unknown) {
-      const msg = (err as Error).message;
-      const fullLogBlock = `=== verify[${index}]: ${JSON.stringify(spec.argv)} ===\nERROR: ${msg}\n`;
+      const msg = redactSensitiveText((err as Error).message);
+      const fullLogBlock = `=== verify[${index}]: ${JSON.stringify(displayArgv)} ===\nERROR: ${msg}\n`;
       if (options?.logFilePath) {
         try {
           fs.appendFileSync(options.logFilePath, fullLogBlock, 'utf8');
@@ -127,7 +128,7 @@ function runSingleVerifyCommand(
       resolve({
         result: {
           index,
-          argv: spec.argv,
+          argv: displayArgv,
           exit_code: null,
           timed_out: false,
           spawn_error: msg,
@@ -147,7 +148,7 @@ function runSingleVerifyCommand(
       try {
         fs.writeSync(
           logFd,
-          Buffer.from(`=== verify[${index}] argv=${JSON.stringify(spec.argv)} ===\n`, 'utf8')
+          Buffer.from(`=== verify[${index}] argv=${JSON.stringify(displayArgv)} ===\n`, 'utf8')
         );
       } catch {}
     }
@@ -255,7 +256,7 @@ function runSingleVerifyCommand(
     }
 
     child.once('error', (err) => {
-      spawnErr = err.message;
+      spawnErr = redactSensitiveText(err.message);
     });
 
     child.once('close', (code) => {
@@ -303,14 +304,14 @@ function runSingleVerifyCommand(
         const fullLogBlock =
           logFd !== null
             ? ''
-            : `=== verify[${index}] argv=${JSON.stringify(spec.argv)} ===\n` +
+            : `=== verify[${index}] argv=${JSON.stringify(displayArgv)} ===\n` +
               `${spawnErr ? `spawn_error: ${spawnErr}\n` : ''}` +
               `${inMemoryBody.trimEnd()}\n${truncMarker}${footer}`;
 
         resolve({
           result: {
             index,
-            argv: spec.argv,
+            argv: displayArgv,
             exit_code: code,
             timed_out: timedOut,
             ...(spawnErr ? { spawn_error: spawnErr } : {}),
@@ -363,11 +364,14 @@ export async function runVerificationCommands(
       break;
     }
     const command = commands[i];
-    options?.onCommandEvent?.(command.argv, i, 'started');
-    const step = await runSingleVerifyCommand(workspaceRoot, command, i, options);
+    // Only process creation receives the actual arguments. Redact before the
+    // first activity notification, log header, or structured result is emitted.
+    const displayArgv = redactArgv(command.argv);
+    options?.onCommandEvent?.(displayArgv, i, 'started');
+    const step = await runSingleVerifyCommand(workspaceRoot, command, displayArgv, i, options);
     const { exit_code, timed_out, spawn_error } = step.result;
     const passed = exit_code === 0 && !timed_out && !spawn_error && !step.aborted;
-    options?.onCommandEvent?.(command.argv, i, passed ? 'completed' : 'failed');
+    options?.onCommandEvent?.(displayArgv, i, passed ? 'completed' : 'failed');
     results.push(step.result);
     if (step.fullLogBlock) logBlocks.push(step.fullLogBlock);
     if (step.truncated) truncated = true;

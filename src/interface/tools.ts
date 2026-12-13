@@ -9,6 +9,7 @@ import { DEFAULT_BUDGETS, EvidenceFirewall } from '../firewall/index.js';
 import { ArchiveStore } from '../observability/index.js';
 import { DEFAULT_COLLECT_WAIT_SECONDS, SessionManager } from '../session/index.js';
 import { PASSBOX_BOARD_RESOURCE_URI } from './board-ui.js';
+import { withRequestReceipt, readRunOptions } from './requests.js';
 
 export interface McpToolDefinition {
   name: string;
@@ -28,12 +29,27 @@ const CALLER_SCHEMA_PROPERTY = {
   type: 'object',
   additionalProperties: false,
   description:
-    '可选主会话编排侧元数据（用于状态面板展示主代理模型与会话标识）。Optional host coordinator metadata for the Passbox status board.',
+    '可选主会话编排侧元数据（用于状态面板展示主代理模型与会话标识）。Optional coordinator object, e.g. {"agent":"Antigravity","model":"Gemini"}. Omit unknown fields.',
   properties: {
     agent: { type: 'string' },
     model: { type: 'string' },
     session_id: { type: 'string' },
+    usage: { type: 'object', required: ['source', 'measurement_id', 'tokens'], additionalProperties: false,
+      description: 'Only native, measured coordinator usage. Send a unique measurement_id per measurement.',
+      properties: { source: {type: 'string'}, measurement_id: {type: 'string'},
+        tokens: { type: 'object', additionalProperties: false, properties: Object.fromEntries(
+          ['input_tokens','cached_input_tokens','output_tokens','reasoning_output_tokens'].map(k=>[k, {type:'integer', minimum:0}])) } } },
   },
+} as const;
+
+const RUN_PROPERTIES = {
+  request_id: { type:'string', pattern:'^[a-zA-Z0-9_-]{1,64}$', description:'Stable deduplication key for this exact request.' },
+  run_timeout_seconds: { type:'integer', minimum:1, maximum:86400, description:'Execution deadline, default 1800s. Follow-ups inherit it. Independent of collect wait_seconds.' },
+  inputs: { type:'array', maxItems:12, description:'Pinned published revisions. reviews must match the execution tree. depends_on can reference other repositories.',
+    items: { type:'object', additionalProperties:false, required:['relation','task_id','revision'], properties: {
+      relation:{type:'string',enum:['reviews','depends_on']}, task_id:{type:'string'}, revision:{type:'integer',minimum:1},
+      review_phase:{type:'string',enum:['independent','compare'],description:'For independent report review, delegate a fresh reviewer with independent (source code only). Collect its own findings, then steer that reviewer with compare, the same pinned input and expected_revision. Omit for direct review.'},
+    } } },
 } as const;
 
 const TASK_LINEAGE_PROPERTIES = {
@@ -61,6 +77,9 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
       required: ['objective', 'workspace'],
       properties: {
         ...TASK_LINEAGE_PROPERTIES,
+        ...RUN_PROPERTIES,
+        goal_id: { type:'string',pattern:'^[a-zA-Z0-9_-]{1,64}$',description:'Group cooperating tasks for one goal.' },
+        intent: { type:'string',enum:['implement','review','investigate'],description:'Review and investigation request read-only analysis with findings, coverage and limitations.' },
         title: { type: 'string', description: '简短任务标题。Short human-readable task title.' },
         objective: {
           type: 'string',
@@ -196,6 +215,8 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
       required: ['task_id', 'instruction'],
       properties: {
+        ...RUN_PROPERTIES,
+        expected_revision: { type:'integer',minimum:0,description:'Expected base revision when this follow-up starts. A mismatched queued request is held.' },
         task_id: { type: 'string', description: '要引导的任务 ID。Task ID to steer.' },
         instruction: {
           type: 'string',
@@ -225,7 +246,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
     name: 'passbox_status',
     title: 'Passbox',
     description:
-      '返回精简（<= 512 B）的任务与进程状态摘要，并支持打开 Passbox 双行实时状态面板（侧边栏 / 全局视图）。' +
+      '返回精简（<= 512 B）的任务与进程状态摘要，并支持打开 Passbox 协作审查台（侧边栏 / 全局视图）。' +
       'Return a compact (<= 512 B) process and revision status summary and drive the Passbox live status board UI.',
     _meta: {
       ui: {
@@ -259,6 +280,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'passbox_recall',
     title: 'Passbox Recall',
+    _meta: { ui: { visibility: ['model', 'app'] } },
     description:
       '对绑定特定 Recall ID 与修订版本的不可变归档产物（report、diff、ledger_diff、file_diff、exec_diff、verify_side_effect_diff、range_diff、logs、raw_trace）进行游标分页读取（默认 <= 8 KiB）。' +
       'Cursor-paginate an immutable archived artifact (report, diff, ledger_diff, file_diff, logs, or raw_trace) ' +
@@ -299,6 +321,7 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
       required: ['task_id'],
       properties: {
+        expected_run_id: { type: ['string', 'null'], description: 'Optional guard. Cancel only this run. Null requires idle when discarding a blocked queue.' },
         task_id: { type: 'string', description: '要取消的任务 ID。Task ID to cancel.' },
       },
     },
@@ -313,6 +336,8 @@ export const PASSBOX_MCP_TOOLS: McpToolDefinition[] = [
         task_id: { type: 'string' }, run_id: { type: 'string' },
         include_detail: { type: 'boolean' }, include_board: { type: 'boolean' },
         limit: { type: 'integer', minimum: 1, maximum: 50 },
+        offset: { type:'integer',minimum:0 }, filter: { type:'string',enum:UI_PREF_VALUES.filter },
+        goal_id:{type:'string'},query:{type:'string'},
       },
     },
   },
@@ -352,7 +377,9 @@ export class PassboxToolDispatcher {
     try {
       switch (toolName) {
         case 'passbox_delegate': {
-          const res = await this.sessionManager.delegate({
+          const options = readRunOptions(rawArgs);
+          const res = await withRequestReceipt(this.archive.dataDir, toolName, rawArgs, reserve => this.sessionManager.delegate({
+            ...options, intent: rawArgs.intent, goal_id: rawArgs.goal_id,
             title: typeof rawArgs.title === 'string' ? rawArgs.title : undefined,
             objective: String(rawArgs.objective ?? ''),
             workspace: String(rawArgs.workspace ?? ''),
@@ -365,7 +392,7 @@ export class PassboxToolDispatcher {
                 ? (rawArgs.reasoning_effort as ReasoningEffort)
                 : undefined,
             caller: rawArgs.caller as CallerMetadata | undefined,
-          });
+          }, reserve));
           const text = this.firewall.formatControlResponse(res, 4096);
           return { content: [{ type: 'text', text }] };
         }
@@ -413,17 +440,19 @@ export class PassboxToolDispatcher {
         }
 
         case 'passbox_steer': {
-          const res = await this.sessionManager.steer({
+          const options = readRunOptions(rawArgs);
+          const res = await withRequestReceipt(this.archive.dataDir, toolName, rawArgs, reserve => this.sessionManager.steer({
+            ...options,
             taskId: String(rawArgs.task_id ?? ''),
             instruction: String(rawArgs.instruction ?? ''),
-            resetContext: Boolean(rawArgs.reset_context),
+            resetContext: rawArgs.reset_context === true,
             model: typeof rawArgs.model === 'string' ? rawArgs.model : undefined,
             reasoningEffort:
               typeof rawArgs.reasoning_effort === 'string'
                 ? (rawArgs.reasoning_effort as ReasoningEffort)
                 : undefined,
             caller: rawArgs.caller as CallerMetadata | undefined,
-          });
+          }, reserve));
           const text = this.firewall.formatControlResponse(res, 4096);
           return { content: [{ type: 'text', text }] };
         }
@@ -449,6 +478,10 @@ export class PassboxToolDispatcher {
             includeDetail,
             runId: typeof rawArgs.run_id === 'string' ? rawArgs.run_id : undefined,
             limit: uiSnapshot && typeof rawArgs.limit === 'number' ? rawArgs.limit : undefined,
+            offset: uiSnapshot && typeof rawArgs.offset === 'number' ? rawArgs.offset : undefined,
+            query: uiSnapshot && typeof rawArgs.query === 'string' ? rawArgs.query.slice(0, 160) : undefined,
+            goalId: uiSnapshot && typeof rawArgs.goal_id === 'string' ? rawArgs.goal_id.slice(0, 64) : undefined,
+            filter: uiSnapshot ? UI_PREF_VALUES.filter.find(v => rawArgs.filter === v) : undefined,
           });
 
           if (uiSnapshot) {
@@ -478,7 +511,11 @@ export class PassboxToolDispatcher {
         }
 
         case 'passbox_cancel': {
-          const res = await this.sessionManager.cancel(String(rawArgs.task_id ?? ''));
+          const expected = rawArgs.expected_run_id;
+          if (expected !== undefined && expected !== null && typeof expected !== 'string') {
+            throw new Error('expected_run_id must be a string or null.');
+          }
+          const res = await this.sessionManager.cancel(String(rawArgs.task_id ?? ''), expected);
           const text = this.firewall.formatControlResponse(res, 4096);
           return { content: [{ type: 'text', text }] };
         }

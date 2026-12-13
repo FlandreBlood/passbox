@@ -3,27 +3,33 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Passbox Mission Control</title>
+  <title>Passbox 状态面板 · Passbox Mission Control</title>
   <style>/* BOARD_CSS */</style>
 </head>
 <body>
   <div id="root" class="app-shell"></div>
+  <dialog id="artifact" aria-labelledby="artifact-title">
+    <header><strong id="artifact-title"></strong><button type="button" class="icon-btn" data-action="close-artifact" aria-label="Close">✕</button></header>
+    <div id="artifact-source" class="mono"></div>
+    <pre id="artifact-body" tabindex="0"></pre>
+    <footer id="artifact-pages"></footer>
+  </dialog>
   <div id="toast" class="toast" role="status"></div>
   <template id="pane-template">
     <header class="topbar">
       <div class="topbar-main">
-        <div class="brand"><span class="brand-icon" aria-hidden="true"></span><h1 data-label="boardTitle"></h1><span id="sync-state" class="live-pill"></span></div>
+        <div class="brand"><span class="brand-icon" aria-hidden="true"></span><h1 data-label="boardTitle"></h1><small class="brand-version">v__PASSBOX_VERSION__</small><span id="sync-state" class="live-pill"></span></div>
         <div class="topbar-actions"><span id="default-model" class="default-model-chip mono"></span><div id="view-actions"></div></div>
       </div>
-      <div id="global-metrics" class="metrics"></div>
-      <nav id="pane-tabs" class="pane-tabs" aria-label="Mission Control"></nav>
+      <div class="command-row"><nav id="pane-tabs" class="pane-tabs" aria-label="Mission Control"></nav><div id="global-metrics" class="metrics"></div></div>
     </header>
     <main id="workbench" class="workbench" data-tab="tasks">
       <section class="master" data-scroll="master">
-        <div class="panel-heading"><h2 data-label="taskFleet">Task Fleet</h2><span id="fleet-count" class="mono"></span></div>
-        <div id="fleet-filters" class="filter-tabs"></div>
+        <div class="fleet-tools"><div class="panel-heading"><h2 data-label="taskFleet">Task Fleet</h2><span id="fleet-count" class="mono"></span></div>
+        <label class="search-box"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m12.5 12.5 5 5"/></svg><input id="fleet-query" type="search" maxlength="160" autocomplete="off" /></label>
+        <div id="fleet-goal"></div><div id="fleet-filters" class="filter-tabs"></div></div>
         <div id="task-list" class="task-list"></div>
-        <div id="fleet-empty"></div>
+        <div id="fleet-empty"></div><div id="fleet-pager"></div>
       </section>
       <section id="stage-host" class="stage">
         <div class="panel-heading"><h2 data-label="agentFlow">Agent Flow</h2><div id="scope-controls" class="seg-group"></div></div>
@@ -35,24 +41,26 @@
         <div class="stage-toolbar"><span id="flow-caption"></span><div id="camera-controls"></div></div>
       </section>
       <section id="inspector-scroll" class="inspector" data-scroll="inspector">
-        <div class="panel-heading"><h2 data-label="inspector">Inspector</h2></div>
         <div id="inspector-head"></div>
         <div id="inspector-hero"></div>
-        <form id="steer-form" class="steer" hidden>
+        <div class="detail-drawer">
+          <div id="inspector-findings"></div>
+        </div>
+        <form id="steer-form" data-section-id="steer" class="steer" hidden>
           <div class="steer-heading"><label for="steer-instruction" data-label="steer"></label><output id="steer-feedback" role="status"></output></div>
           <div id="steer-queue" class="steer-queue"></div>
+          <label id="compare-option" hidden><input id="steer-compare" type="checkbox" /> <span id="compare-label"></span></label>
           <textarea id="steer-instruction" name="instruction" required rows="2" data-placeholder="instruction"></textarea>
           <div class="steer-actions"><label><input id="steer-reset" type="checkbox" name="reset_context" /> <span data-label="resetContext"></span></label><button id="steer-send" type="submit" data-label="sendSteer"></button></div>
         </form>
         <div class="detail-drawer">
-          <div id="inspector-prompt"></div><div id="inspector-stream"></div>
-          <div id="inspector-findings"></div><div id="inspector-activities"></div>
+          <div id="inspector-prompt"></div><div id="inspector-stream"></div><div id="inspector-activities"></div>
         </div>
       </section>
     </main>
   </template>
   <template id="inline-template">
-    <article class="inline-board"><header class="inline-head"><strong class="brand"><span class="brand-icon" aria-hidden="true"></span>Passbox</strong><span class="live-pill" id="inline-status"></span><div id="view-actions"></div></header>
+    <article class="inline-board"><header class="inline-head"><strong class="brand"><span class="brand-icon" aria-hidden="true"></span>Passbox<small class="brand-version">v__PASSBOX_VERSION__</small></strong><span class="live-pill" id="inline-status"></span><div id="view-actions"></div></header>
       <div id="mini-pipeline"></div></article>
   </template>
   <script>/* BOARD_JS */</script>

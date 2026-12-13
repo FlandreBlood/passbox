@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { readTokenUsage } from '../token-usage.js';
 import os from 'node:os';
 import path from 'node:path';
 import { redactSensitiveText } from '../observability/redact.js';
@@ -45,7 +46,7 @@ export function sanitizeCallerMetadata(raw) {
     if (raw === undefined || raw === null)
         return null;
     if (typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('`caller` must be an object `{ agent?, model?, session_id? }` when provided.');
+        throw new Error('`caller` must be an object, e.g. {"agent":"Antigravity","model":"Gemini"}. Omit it when unknown.');
     }
     const obj = raw;
     const cleanField = (val, maxLen) => {
@@ -57,9 +58,20 @@ export function sanitizeCallerMetadata(raw) {
     const agent = cleanField(obj.agent, 64);
     const model = cleanField(obj.model, 80);
     const session_id = cleanField(obj.session_id, 80);
-    if (!agent && !model && !session_id)
+    let usage;
+    if (obj.usage !== undefined) {
+        const rawUsage = obj.usage;
+        const measurement_id = cleanField(rawUsage?.measurement_id, 128);
+        const source = cleanField(rawUsage?.source, 80);
+        const tokens = readTokenUsage(rawUsage?.tokens);
+        if (!measurement_id || !source || !tokens)
+            throw new Error('caller.usage requires measurement_id, source and measured tokens.');
+        usage = { measurement_id, source, tokens };
+    }
+    if (!agent && !model && !session_id && !usage)
         return null;
     return {
+        ...(usage && { usage }),
         ...(agent ? { agent } : {}),
         ...(model ? { model } : {}),
         ...(session_id ? { session_id } : {}),
@@ -164,7 +176,7 @@ function findRolloutFileForThread(sessionsDir, threadId) {
         return null;
     if (!fs.existsSync(sessionsDir))
         return null;
-    // Walk newest year/month/day directories first (bounded scan <= 60 dirs)
+    // Walk newest year/month/day directories first (bounded scan <= 40 dirs)
     let scannedDirs = 0;
     const listDesc = (dir) => {
         try {
@@ -199,8 +211,8 @@ function findRolloutFileForThread(sessionsDir, threadId) {
     return null;
 }
 /**
- * Inspects the first 16 KiB of Codex's native session rollout file (`~/.codex/sessions/...`)
- * for `threadId` to extract the exact runtime `model` and `effort` negotiated by Codex CLI.
+ * Prefer the latest turn context. A resumed thread may have changed model or
+ * effort, so never combine fields across turns or scan an unbounded history.
  */
 export function readCodexSessionRolloutModel(threadId, explicitCodexHome) {
     if (!threadId)
@@ -212,41 +224,34 @@ export function readCodexSessionRolloutModel(threadId, explicitCodexHome) {
             return { model: null, reasoningEffort: null };
         const fd = fs.openSync(rolloutPath, 'r');
         try {
-            const buf = Buffer.alloc(16 * 1024);
-            const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
-            const snippet = buf.subarray(0, bytesRead).toString('utf8');
-            let foundModel = null;
-            let foundEffort = null;
-            for (const rawLine of snippet.split(/\r?\n/).slice(0, 12)) {
-                const trimmed = rawLine.trim();
-                if (!trimmed.startsWith('{'))
+            const size = fs.fstatSync(fd).size;
+            const buf = Buffer.alloc(Math.min(size, 1024 * 1024));
+            const offset = size - buf.length;
+            const bytesRead = fs.readSync(fd, buf, 0, buf.length, offset);
+            const lines = buf.toString('utf8', 0, bytesRead).split('\n');
+            const first = offset && !lines[0].trimStart().startsWith('{') ? 1 : 0;
+            for (let i = lines.length - 1; i >= first; i--) {
+                const line = lines[i];
+                if (!line.includes('turn_context') && !line.includes('session_meta'))
                     continue;
                 try {
-                    const obj = JSON.parse(trimmed);
-                    const payload = (obj.payload && typeof obj.payload === 'object'
-                        ? obj.payload
-                        : obj);
-                    if (!foundModel && typeof payload.model === 'string' && payload.model.trim()) {
-                        foundModel = payload.model.trim().slice(0, 80);
-                    }
+                    const obj = JSON.parse(line);
+                    if (obj.type !== 'turn_context' && obj.type !== 'session_meta')
+                        continue;
+                    const payload = (obj.payload ?? obj);
                     const collab = payload.collaboration_mode;
                     const settings = collab?.settings;
-                    if (!foundModel && typeof settings?.model === 'string' && settings.model.trim()) {
-                        foundModel = settings.model.trim().slice(0, 80);
-                    }
-                    const rawEffort = payload.effort ??
-                        payload.reasoning_effort ??
-                        payload.model_reasoning_effort ??
-                        settings?.reasoning_effort;
-                    if (!foundEffort && typeof rawEffort === 'string' && rawEffort.trim()) {
-                        foundEffort = rawEffort.trim().slice(0, 32);
-                    }
-                    if (foundModel && foundEffort)
-                        break;
+                    const model = payload.model ?? settings?.model;
+                    const effort = payload.effort ?? payload.reasoning_effort ??
+                        payload.model_reasoning_effort ?? settings?.reasoning_effort;
+                    return {
+                        model: typeof model === 'string' ? model.trim().slice(0, 80) || null : null,
+                        reasoningEffort: typeof effort === 'string' ? effort.trim().slice(0, 32) || null : null,
+                    };
                 }
-                catch { }
+                catch { /* A concurrent append may not yet contain the full record. */ }
             }
-            return { model: foundModel, reasoningEffort: foundEffort };
+            return { model: null, reasoningEffort: null };
         }
         finally {
             try {

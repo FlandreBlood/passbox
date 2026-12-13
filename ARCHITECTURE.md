@@ -57,19 +57,40 @@ sequenceDiagram
 ```
 
 - `task_id` 标识一个任务。`run_id` 标识一次执行。`revision` 标识一份已发布的证据版本。
-- `passbox_collect` 在新修订可用时返回。请求默认可等待 600 秒，最多 1,800 秒。等待结束后，后台 worker 按自己的生命周期继续执行，直至完成、取消或达到执行时限。
-- 普通 `steer` 在空闲时启动下一轮。当前轮运行时，指令按提交顺序排队。`reset_context: true` 会终止仍在写入的当前轮，并在同一工作区开启新 Codex 线程，保留文件和已发布的修订。
-- `passbox_cancel` 终止当前执行的进程树，保留工作区变更和已采集的证据。
-- `role` 与 `parent_task_id` 记录任务角色和上游任务。Gemini 决定何时委托及如何交接。看板根据父任务 ID 绘制任务间的连接。
+- `passbox_delegate` 和 `passbox_steer` 可传 `request_id`。同一数据目录中，相同工具与参数重用该 ID 时返回原回执和 `replayed: true`。参数冲突或首次请求结果未确认时拒绝重放，调用方先核对任务状态。
+- `passbox_collect` 默认等待 600 秒，最多 1,800 秒。独立的 `run_timeout_seconds` 控制 Codex 执行时限，默认 1,800 秒，可设 1 至 86,400 的整数，续轮默认沿用。验证命令另有时限。
+- 普通引导按 FIFO 排队或在空闲时启动下一轮。可用 `expected_revision` 核对本任务的起始修订。`reset_context: true` 先核对当前修订，取消活跃轮并确认退出后在原工作区开启新线程，保留文件和历史。
+- 出队前重新采集快照并校验输入和预期修订。校验失败或上轮采证不完整时保留队列并设置 `queue_blocked_reason`。此时即使 `idle` 也有待处理指令。确认可以舍弃后，用 `passbox_cancel` 清空队列，再按实际修订提交引导。
+- `passbox_cancel` 先标记当前轮取消并清空待处理队列，再等待执行进程退出和修订归档。工作区变更和已采集的证据保留。取消 MCP 请求或 `collect` 等待超时只结束当前等待。
 
 调用方可通过 `model` 和 `reasoning_effort` 覆盖对应轮次的 Codex 配置。Passbox 优先记录显式模型，然后尝试从原生事件或会话记录读取，最后查本机 Codex 配置或记录 CLI 默认来源。
+
+## 目标和版本交接 / Goals and handoffs
+
+Gemini 负责委托、交接和验收。`goal_id` 归组同一用户目标，`role` 与 `parent_task_id` 保留角色和上游关系。可选的 `intent` 取 `implement`、`review` 或 `investigate`。后两者通过提示词约定只读，并在输出结构中增加 `findings`、`coverage` 和 `limitations`。执行仍沿用本机权限，验收时须检查实际文件变化。
+
+`delegate` 和 `steer` 可用 `inputs` 指定已发布的上游任务、修订和关系，续轮省略时继承。`depends_on` 引用依赖，允许跨仓库。`reviews` 只用于同仓库的 `review`，最多指定一个审查对象。Passbox 从归档读取树哈希，核对执行工作区的起始树。`inputs[].match` 比较绑定树与上游最新发布树，返回 `same`、`changed` 或 `unknown`。历史审查缺少绑定时，可依据父任务、仓库、发布时间与起始树推断，并标明 `inferred: true`。树相同仅说明快照一致，审查覆盖仍由主代理判断。
+
+审查报告支持显式的两阶段交接。`reviews.review_phase` 为 `independent` 时先隐藏上游结论，`compare` 在同一审查任务的独立报告发布后通过同线程引导执行。M2 核对源任务、修订、内容摘要、代码树、线程与独立轮身份。M3 通过 stdin 发送脱敏材料，写入完成后才记录交接。M4 分开报告交付范围、逐条回应和分歧，M6 固化修订。两阶段均由协调者或用户显式发起，没有自动审查门禁。详见 [复核协议](skills/passbox/references/protocol.md)。
+
+## 崩溃恢复与写入互斥
+
+同一插件数据目录内，Passbox 按实际执行目录检查写入权。即使另一个任务以 `snapshot` 模式进入空闲任务的 worktree，原任务续跑时也须等待该目录空闲。正在运行的任务保留写入权，直到执行进程退出且修订落地。`reset_context` 也遵守该约束。
+
+每轮的 worker 与恢复操作共用独占锁。`status`、`collect` 和看板刷新发现 worker 异常退出时，只有一个调用方能接管该轮。若记录的写入进程仍可能存活，任务保持 `running`，阶段为 `awaiting_target_exit`。显式取消时，Passbox 只对进程创建时间与记录一致的遗留进程发出终止请求。`pending: true` 和 `confirmed_exited: false` 表示还不能交接工作区。
+
+| 中断位置 | 恢复行为 |
+| --- | --- |
+| 验证前或验证中 | 恢复过程不运行 `verify_commands`。缺少完整结果时返回 `not_run`，通过 `verification_not_run_reason` 区分恢复、取消和其他原因。恢复中无法确认某条命令曾否执行，不能据此排除副作用。 |
+| 验证结束、修订尚未发布 | 读取 `runs/<run_id>/finalization.json` 中的执行结果、快照和已保存的验证结果，继续采证。Git 树缺失或检查点损坏时标记 `evidence_incomplete: true`，保留诊断并暂停待处理的引导。此时不能据空列表或零计数认定没有改动。 |
+| `meta.json` 已落盘、`task.json` 尚未更新 | 校验任务、轮次与修订号后直接补齐任务状态，复用已发布的修订和归档引用。 |
 
 ## 工作区和 Git 快照
 
 | 模式 | 行为 |
 | --- | --- |
 | `snapshot`（默认） | Codex 在原工作区执行。Passbox 同一时间只允许一个写入任务占用该工作区。 |
-| `worktree` | Passbox 创建独立 worktree，并用启动时的 Git 树快照填充文件，可用于并行写入或分开审查。 |
+| `worktree` | 创建独立 worktree，默认填入启动快照。委托时绑定 `reviews` 则填入指定修订的最终树并复核，可在上游继续推进时审查旧版。 |
 
 快照用临时 `GIT_INDEX_FILE` 执行 `git add -A` 和 `git write-tree`，保留用户索引。初始快照涵盖当时的已跟踪内容和 Git 未忽略的新文件，已有改动随初始快照进入基线。
 
@@ -77,14 +98,17 @@ Passbox 在 Codex 执行结束后采集快照。如果任务配置了 `verify_co
 
 ## 证据与版本
 
-`passbox_collect` 接收调用方已持有的 `since_revision`，按该修订生成增量，并附上累计变更的统计与文件列表。修订号相同时返回 `unchanged: true`。报告、差异、日志和可见的 Codex 原始事件以归档引用标识，供 `passbox_recall` 按游标读取。
+`passbox_collect` 按 `since_revision` 返回增量和累计变更，同修订返回 `unchanged: true`。优先读取 `published_run` 的发布定位和三态，`active_run` 表示正在执行的轮次。旧版顶层字段继续保留。活跃且 `unchanged` 时，顶层 `execution_status` 属于活跃轮，自述、验证及退出信息属于发布轮。预算裁剪可能省略分组。
 
 | 字段 | 来源 |
 | --- | --- |
 | `execution_status`、`exit_reason` | Codex 进程退出情况和原生事件，记录正常完成、中断、取消及超时等状态。 |
 | `reported_status`、`unverified_claims` | Codex 提交的结构化报告，含完成情况、阻塞事项和反证。 |
-| `verification_status` | Passbox 执行 `verify_commands` 的结果。省略验证命令时为 `not_run`。 |
-| `observations`、`artifacts` | Git 变更统计、文件和日志预览、证据引用。 |
+| `verification_status` | 独立验证结果。`not_run` 时查看 `verification_not_run_reason`，区分未配置、禁用、取消、跳过或恢复。 |
+| `observations.execution_delta`、`execution_diff` | 本轮起始树到执行后、验证前的变化。旧 `exec_delta_before_verify` 起点仍是上轮最终树或基线，可能包含轮前漂移。 |
+| `artifacts`、`published_run.review` | 产物预览、召回引用和审查报告计数、预算内正文和交接范围。报告内容属于未核验的模型自述。 |
+
+`passbox_recall` 按返回的游标定位读取 UTF-8 字节窗口。新单文件补丁保留原始行尾和空白。读取旧版单文件引用时，若能从完整补丁定位相应文件，则使用该区间，历史文件保持原样。
 
 | 响应 | 默认预算 |
 | --- | ---: |
@@ -97,7 +121,9 @@ Passbox 在 Codex 执行结束后采集快照。如果任务配置了 `verify_co
 
 ## 状态看板
 
-看板是由 [ui/](ui/) 构建的 MCP App。对话内状态卡聚焦当前委托，侧边栏和全局入口提供多任务视图。面板读取结构化任务快照，按需加载所选任务和轮次的详情。运行期间展示提示词、阶段、命令、工具调用和 Token 用量，结束后可回看归档的活动摘要及该轮修订。
+看板是由 [ui/](ui/) 构建的 MCP App。对话内状态卡聚焦当前委托，侧边栏和全局入口按目标、关键词或状态筛选分页，按需加载轮次详情。面板专用的快照和偏好接口仅供应用调用，模型仍使用六个 MCP 工具。
+
+同一任务内按 Codex 线程计算各轮 Token 增量，保留累计快照，标出缺测或计数重置。主代理实测 `caller.usage` 按来源和测量 ID 去重后单独汇总，不从提示词长度推算。
 
 执行拓扑在当前任务视图展示执行轮次、Codex 原生子代理和工具操作，在全部任务总览展示委托和交接。详情展示实际执行路径、待处理的引导及其队列总数。模型调用返回精简文本，供看板渲染的 `structuredContent` 单独使用 240 KiB 上限。
 

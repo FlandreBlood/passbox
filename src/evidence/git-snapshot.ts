@@ -110,11 +110,19 @@ export function captureWorkspaceSnapshot(repoRoot: string): SnapshotCapture {
     const headRes = runGitSync(repoRoot, ['rev-parse', '--verify', 'HEAD']);
     const headOid = headRes.status === 0 && headRes.stdout.trim() ? headRes.stdout.trim() : null;
 
-    const statusRes = runGitSync(repoRoot, ['status', '--porcelain=v1', '-uall']);
-    const dirtyLines = statusRes.stdout
-      .split(/\r?\n/)
-      .map((l) => l.trimEnd())
-      .filter(Boolean);
+    // Directory status is advisory. A failed or partial query cannot establish
+    // that the workspace is clean, but the isolated tree can still be captured.
+    let dirtyEntryCount: number | null = null;
+    try {
+      const status = runGitSync(repoRoot, ['status', '--porcelain=v1', '-uall']);
+      if (status.status === 0) {
+        dirtyEntryCount = status.stdout.split(/\r?\n/).filter(Boolean).length;
+      } else {
+        scopeNotes.push(`git status failed (exit ${status.status}), dirty entry count unknown`);
+      }
+    } catch {
+      scopeNotes.push('git status unavailable, dirty entry count unknown');
+    }
 
     const addRes = runGitSync(repoRoot, ['add', '-A', '--', '.'], {
       GIT_INDEX_FILE: tempIndex,
@@ -146,7 +154,7 @@ export function captureWorkspaceSnapshot(repoRoot: string): SnapshotCapture {
       tree_oid: treeRes.stdout.trim(),
       head_oid: headOid,
       captured_at: new Date().toISOString(),
-      dirty_entry_count: dirtyLines.length,
+      dirty_entry_count: dirtyEntryCount,
       scope_notes: scopeNotes,
     };
   } finally {

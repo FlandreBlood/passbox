@@ -46,6 +46,211 @@ export declare const EXECUTOR_OUTPUT_JSON_SCHEMA: {
         };
     };
 };
+export declare const REVIEW_OUTPUT_JSON_SCHEMA: {
+    required: string[];
+    properties: {
+        findings: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        coverage: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        limitations: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        status: {
+            readonly type: "string";
+            readonly enum: readonly ["completed", "partial", "blocked"];
+        };
+        blockers: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        counter_evidence: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+    };
+    type: "object";
+    additionalProperties: false;
+};
+export declare const COMPARISON_OUTPUT_JSON_SCHEMA: {
+    required: string[];
+    properties: {
+        assessments: {
+            type: string;
+            items: {
+                type: string;
+                additionalProperties: boolean;
+                required: string[];
+                properties: {
+                    target: {
+                        type: string;
+                    };
+                    verdict: {
+                        type: string;
+                        enum: ("supported" | "contradicted" | "partial" | "insufficient")[];
+                    };
+                    claim: {
+                        readonly type: "string";
+                    };
+                    evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        findings: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        coverage: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        limitations: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        status: {
+            readonly type: "string";
+            readonly enum: readonly ["completed", "partial", "blocked"];
+        };
+        blockers: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+        counter_evidence: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "object";
+                readonly additionalProperties: false;
+                readonly required: readonly ["claim", "evidence"];
+                readonly properties: {
+                    readonly claim: {
+                        readonly type: "string";
+                    };
+                    readonly evidence: {
+                        readonly type: readonly ["string", "null"];
+                    };
+                };
+            };
+        };
+    };
+    type: "object";
+    additionalProperties: false;
+};
 export declare function parseExecutorReportText(rawText: string | null | undefined): {
     reportedStatus: ReportedStatus;
     report: ExecutorFinalReport | null;

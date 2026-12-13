@@ -14,15 +14,10 @@ export declare function summarizeQueuedSteers(task: Pick<TaskRecord, 'queued_ste
     queued_steers: QueuedSteerPreview[];
 };
 export declare function utf8ByteLength(text: string): number;
-/**
- * Maximum JSON-RPC 2.0 MCP envelope overhead around `content[0].text`:
- * `{"jsonrpc":"2.0","id":...,"result":{"isError":true,"content":[{"type":"text","text":"..."}]}}\n`
- */
+/** Minimum allowance around `content[0].text` for short IDs and direct calls. */
 export declare const MCP_ENVELOPE_OVERHEAD_BYTES = 128;
-/**
- * Returns an exact upper-bound byte count of the final serialized MCP JSON-RPC line
- * after `JSON.stringify` escapes the inner tool text into `content[0].text`.
- */
+/** Concurrent requests may use different escaped IDs and transport framing. */
+export declare function withEnvelopeOverhead<T>(bytes: number, fn: () => T): T;
 export declare function mcpWireSerializedBytes(innerText: string): number;
 export declare function truncateUtf8ByBytes(input: string, maxBytes: number): {
     text: string;

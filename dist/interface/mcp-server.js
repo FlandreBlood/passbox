@@ -6,32 +6,27 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { RUNTIME_VERSION } from '../runtime-version.js';
+import { withEnvelopeOverhead } from '../firewall/budgets.js';
+import { writeAtomicJson } from '../observability/fs-atomic.js';
 import { getPassboxBoardHtml, PASSBOX_BOARD_MIME_TYPE, PASSBOX_BOARD_RESOURCE_URI, } from './board-ui.js';
 import { PASSBOX_MCP_TOOLS, PassboxToolDispatcher } from './tools.js';
-const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
-function resolveServerVersion() {
-    for (const rel of [
-        ['..', '..', '.antigravity-plugin', 'plugin.json'],
-        ['..', '..', 'plugin.json'],
-        ['..', '..', 'package.json'],
-    ]) {
-        try {
-            const p = path.resolve(SELF_DIR, ...rel);
-            if (fs.existsSync(p)) {
-                const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
-                if (typeof parsed.version === 'string' && parsed.version.trim()) {
-                    return parsed.version.trim();
-                }
-            }
-        }
-        catch { }
-    }
-    return '0.2.0';
-}
-const SERVER_VERSION = resolveServerVersion();
 const dispatcher = new PassboxToolDispatcher();
 const inFlightControllers = new Map();
+// One receipt per live MCP process. Never log user prompts, client details or environment variables.
+const receipt = path.join(dispatcher.archive.dataDir, 'runtime', 'mcp-' + process.pid + '.json');
+const started = new Date().toISOString();
+function recordHandshake(phase) {
+    try {
+        writeAtomicJson(receipt, { version: RUNTIME_VERSION, pid: process.pid, parent_pid: process.ppid,
+            started_at: started, phase, at: new Date().toISOString() });
+    }
+    catch { /* Diagnostic writes cannot prevent MCP initialization. */ }
+}
+process.once('exit', () => { try {
+    fs.unlinkSync(receipt);
+}
+catch { } });
 let framingMode = 'jsonl';
 function writeRpcMessage(payloadObj) {
     const serialized = JSON.stringify(payloadObj);
@@ -48,6 +43,8 @@ async function handleJsonRpcMessage(msg) {
         return;
     // Handle notifications (no `id` property)
     if (!Object.prototype.hasOwnProperty.call(msg, 'id') || msg.id === undefined) {
+        if (msg.method === 'notifications/initialized')
+            recordHandshake('initialized');
         if (msg.method === 'notifications/cancelled') {
             const reqId = msg.params?.requestId;
             if (reqId !== undefined) {
@@ -63,6 +60,7 @@ async function handleJsonRpcMessage(msg) {
     try {
         switch (method) {
             case 'initialize': {
+                recordHandshake('initialize');
                 const clientProto = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
                 const negotiated = clientProto === '2025-03-26' ? '2025-03-26' : '2024-11-05';
                 writeRpcMessage({
@@ -76,7 +74,7 @@ async function handleJsonRpcMessage(msg) {
                         },
                         serverInfo: {
                             name: 'passbox',
-                            version: SERVER_VERSION,
+                            version: RUNTIME_VERSION,
                         },
                         instructions: 'Passbox 跨 Harness 编排服务 / cross-harness orchestration server. ' +
                             '当用户通过 /passbox 显式调用时使用 / Invoke via /passbox skill when requested: ' +
@@ -90,6 +88,7 @@ async function handleJsonRpcMessage(msg) {
                 return;
             }
             case 'tools/list': {
+                recordHandshake('tools/list');
                 writeRpcMessage({
                     jsonrpc: '2.0',
                     id,
@@ -171,12 +170,20 @@ async function handleJsonRpcMessage(msg) {
                 const progressToken = typeof rawMeta?.progressToken === 'string' || typeof rawMeta?.progressToken === 'number'
                     ? rawMeta.progressToken
                     : undefined;
+                // Reject oversized IDs before dispatch, especially for mutating calls.
+                if (typeof id === 'string' && Buffer.byteLength(JSON.stringify(id)) > (toolName === 'passbox_status' ? 128 : 360)) {
+                    writeRpcMessage({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Use a shorter request ID.' } });
+                    return;
+                }
                 const ctrl = new AbortController();
                 if (id !== null) {
                     inFlightControllers.set(id, ctrl);
                 }
                 try {
-                    const result = await dispatcher.callTool(toolName, toolArgs, ctrl.signal, progressToken !== undefined
+                    const envelope = JSON.stringify({ jsonrpc: '2.0', id,
+                        result: { isError: true, content: [{ type: 'text', text: '' }] } });
+                    const frameBytes = framingMode === 'jsonl' ? 1 : Buffer.byteLength('Content-Length: 32768\r\n\r\n');
+                    const result = await withEnvelopeOverhead(Buffer.byteLength(envelope) - 2 + frameBytes, () => dispatcher.callTool(toolName, toolArgs, ctrl.signal, progressToken !== undefined
                         ? (info) => {
                             writeRpcMessage({
                                 jsonrpc: '2.0',
@@ -189,8 +196,22 @@ async function handleJsonRpcMessage(msg) {
                                 },
                             });
                         }
-                        : undefined);
-                    writeRpcMessage({ jsonrpc: '2.0', id, result });
+                        : undefined));
+                    // Enforce the actual JSON-RPC text envelope, including long escaped IDs and framing.
+                    // UI structuredContent is independently bounded by the board serializer.
+                    const textReply = JSON.stringify({ jsonrpc: '2.0', id, result: { ...result, structuredContent: undefined } });
+                    const bytes = Buffer.byteLength(textReply);
+                    const overhead = framingMode === 'jsonl' ? 1 : Buffer.byteLength('Content-Length: ' + bytes + '\r\n\r\n');
+                    const cap = toolName === 'passbox_status' ? 512 : 32 * 1024;
+                    if (bytes + overhead > cap) {
+                        const error = { code: -32600, message: 'Request ID exceeds the reply budget. Use a shorter ID.' };
+                        const reply = { jsonrpc: '2.0', id, error };
+                        if (Buffer.byteLength(JSON.stringify(reply)) + 32 > cap)
+                            reply.id = null;
+                        writeRpcMessage(reply);
+                    }
+                    else
+                        writeRpcMessage({ jsonrpc: '2.0', id, result });
                 }
                 finally {
                     if (id !== null) {

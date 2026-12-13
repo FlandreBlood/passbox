@@ -1,6 +1,8 @@
-import type { ExecutionStatus, ExitReasonInfo, ModelSource, NativeHarnessEventClaim, ProcessIdentityRecord, ReasoningEffort, ReportedStatus, RevisionMetadata, TaskContract, TaskRecord, TokenUsageSummary } from '../types.js';
+import type { CallerMetadata, ExecutionStatus, ExitReasonInfo, ModelSource, NativeHarnessEventClaim, ProcessIdentityRecord, ReasoningEffort, ReportedStatus, RevisionMetadata, RunRecord, TaskContract, TaskRecord, TokenUsageSummary } from '../types.js';
 import { ArchiveStore } from '../observability/index.js';
 export interface WorkerRunSpec {
+    server_version?: string;
+    intent?: TaskRecord['intent'];
     data_dir: string;
     task_id: string;
     run_id: string;
@@ -14,7 +16,9 @@ export interface WorkerRunSpec {
 export declare const WORKER_ENTRYPOINT_PATH: string;
 export declare function normalizeWorkspaceComparisonKey(workspacePath: string): string;
 export declare function readTaskRecordLocked(archive: ArchiveStore, taskId: string): TaskRecord;
+export declare function mergeTaskCaller(task: TaskRecord, caller: CallerMetadata): void;
 export declare function mutateTaskRecord<T>(archive: ArchiveStore, taskId: string, mutator: (task: TaskRecord) => T): T;
+export declare function registerTarget(archive: ArchiveStore, taskId: string, runId: string, pid: number | null): void;
 /**
  * Spawns the background run worker so it BOTH survives parent MCP exit AND never pops up
  * a blank console window on Windows 11.
@@ -31,6 +35,8 @@ export declare function spawnDetachedRunWorker(spec: WorkerRunSpec): {
     identity: ProcessIdentityRecord | null;
 };
 export interface FinalizeRunEvidenceParams {
+    review?: RevisionMetadata['review'];
+    verificationSkipReason?: 'recovery' | 'skipped';
     archive: ArchiveStore;
     taskId: string;
     runId: string;
@@ -61,6 +67,9 @@ export declare function finalizeRunAndPublishRevision(params: FinalizeRunEvidenc
     spawnedQueuedRunSpec: WorkerRunSpec | null;
 }>;
 export declare function buildFollowUpRunPrompt(params: {
+    intent?: TaskRecord['intent'];
+    goal_id?: string;
+    inputs?: RunRecord['inputs'];
     objective: string;
     contract: TaskContract;
     instruction: string;

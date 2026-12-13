@@ -2,7 +2,8 @@ import { UI_PREF_VALUES, type UiPreferences } from '../src/types.js';
 import { callTool, connect, openWorkspaceFileOrCopy, showToast, type ToolResult } from './bridge.js';
 import { flushPending, notifyInlineHeight, renderBoard, stage, toggleMotion } from './board.js';
 import { state, t } from './state.js';
-import { submitSteer } from './steer.js';
+import { label, openArtifact } from './review.js';
+import { submitSteer, toggleComparison } from './steer.js';
 
 let pollTimer: number;
 let sequence = 0;
@@ -28,26 +29,38 @@ function schedulePoll() {
 function detailVisible() {
   return state.displayMode === 'pane' && (!(window.innerWidth < 760) || state.stage_mode !== 'tasks');
 }
+function hostFocus(id: string) {
+  if (state.initialFocusTaskId === id) return;
+  state.initialFocusTaskId = state.selectedTaskId = id;
+  state.offset = undefined;
+  state.inlineFocusedOnly = state.displayMode === 'inline';
+  if (state.connected) void poll();
+}
+
 function ingest(payload: ToolResult, fromPoll = false, acceptPrefs = false) {
   const board = payload?.structuredContent;
   if (board && Array.isArray(board.tasks)) {
+    // Host notifications carry no request ID. After bootstrap, only accept
+    // responses from the sequenced poll for the selected task and run.
+    if (!fromPoll && state.board) return;
     if (acceptPrefs && board.prefs) Object.assign(state, board.prefs);
     const first = !state.board;
     state.board = board;
+    state.syncFailed = false;
     if (first) {
       state.initialFocusTaskId ??= board.focus_task_id;
       state.selectedTaskId ??= state.initialFocusTaskId ?? board.tasks[0]?.task_id ?? null;
+    }
+    if (fromPoll && state.selectedTaskId && !board.tasks.some(item => item.task_id === state.selectedTaskId)) {
+      state.selectedTaskId = null;
+      state.selectedNode = '';
     }
     renderBoard(fromPoll);
     if (first && !fromPoll && state.connected && !board.task_detail && detailVisible()) void poll();
   } else if (payload?.content?.[0]?.text) {
     try {
       const taskId = JSON.parse(payload.content[0].text).task_id;
-      if (typeof taskId === 'string') {
-        state.initialFocusTaskId = state.selectedTaskId = taskId;
-        state.inlineFocusedOnly = state.displayMode === 'inline';
-        void poll();
-      }
+      if (typeof taskId === 'string' && !state.initialFocusTaskId) hostFocus(taskId);
     } catch { /* Text-only results need not contain a task id. */ }
   }
 }
@@ -55,8 +68,8 @@ function ingest(payload: ToolResult, fromPoll = false, acceptPrefs = false) {
 async function poll() {
   if (!state.connected) return;
   clearTimeout(pollTimer);
-  if (document.hidden) { schedulePoll(); return; }
   const current = ++sequence;
+  if (document.hidden) { schedulePoll(); return; }
   const version = prefVersion;
   const clean = writes === 0;
   const task = state.selectedTaskId;
@@ -68,11 +81,16 @@ async function poll() {
   try {
     let result: ToolResult | null = null;
     try {
-      result = await callTool('passbox_ui_snapshot', args);
+      result = await callTool('passbox_ui_snapshot', {
+        ...args, ...(state.filter !== 'all' && { filter: state.filter }),
+        ...(state.query && { query: state.query }), ...(state.goal && { goal_id: state.goal }),
+        ...(state.offset !== undefined && { offset: state.offset }),
+      });
     } catch {
       result = null;
     }
-    if (!result || result.isError) {
+    if (current !== sequence) return;
+    if ((!result || result.isError) && !state.query && !state.goal && (task || !state.offset)) {
       try {
         result = await callTool('passbox_status', args);
       } catch {
@@ -80,7 +98,22 @@ async function poll() {
       }
     }
     if (result && !result.isError && current === sequence) {
+      // Keep explicit page offsets while the selection is still on that page.
+      // If fleet ordering changed, locate the selected task before changing focus.
+      if (task && state.offset !== undefined && result.structuredContent?.page &&
+          !result.structuredContent.tasks.some(row => row.task_id === task)) {
+        state.offset = undefined;
+        state.pageTrail = [];
+        void poll();
+        return;
+      }
+      const filter = state.filter;
       ingest(result, true, clean && version === prefVersion && !writes);
+      if (filter !== state.filter && result.structuredContent?.page && state.filter !== result.structuredContent.page.filter) {
+        resetPage();
+        void poll();
+        return;
+      }
       // A restored compact Flow/Inspector tab or a filtered task can require
       // a different detail than the request made before preferences arrived.
       if (state.selectedTaskId && detailVisible() && result.structuredContent &&
@@ -88,8 +121,37 @@ async function poll() {
         void poll();
       }
     }
+    if (current === sequence && (!result || result.isError)) { state.syncFailed = true; renderBoard(); }
   } finally { if (current === sequence) schedulePoll(); }
 }
+
+function resetPage() {
+  ++sequence;
+  state.offset = undefined;
+  state.pageTrail = [];
+  state.selectedTaskId = null;
+  state.inlineFocusedOnly = false;
+  state.selectedNode = '';
+  state.lastUserScrollMs = 0;
+  const master = document.querySelector<HTMLElement>('.master');
+  if (master) master.scrollTop = 0;
+}
+
+let searchTimer: number;
+document.addEventListener('input', ev => {
+  const input = ev.target as HTMLInputElement;
+  if (input.id !== 'fleet-query') return;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.query = input.value.trim();
+    resetPage();
+    void poll();
+  }, 220);
+});
+
+document.addEventListener('change', ev => {
+  if ((ev.target as HTMLElement)?.id === 'steer-compare') toggleComparison();
+});
 
 document.addEventListener('submit', ev => {
   if ((ev.target as HTMLElement)?.id !== 'steer-form') return;
@@ -111,12 +173,59 @@ document.addEventListener('click', async ev => {
       const value = attr(field);
       if (!(UI_PREF_VALUES[field] as readonly string[]).includes(value)) return;
       state.selectedNode = '';
-      await setPrefs({ [field]: value });
+      if (field === 'filter') resetPage();
+      const saved = setPrefs({ [field]: value });
+      if (field === 'filter') state.selectedTaskId = null;
       if (field === 'filter' || field === 'stage_mode') await poll();
+      await saved;
       return;
     }
   }
   switch (action) {
+    case 'artifact': return openArtifact(attr('ref'), attr('title'), attr('cursor') || undefined);
+    case 'close-artifact': return (document.getElementById('artifact') as HTMLDialogElement).close();
+    case 'page': {
+      const page = state.board?.page;
+      if (!page) return;
+      if (attr('direction') === 'next') {
+        state.pageTrail.push(page.offset);
+        state.offset = page.offset + state.board!.tasks.length;
+      } else state.offset = state.pageTrail.pop() ?? Math.max(0, page.offset - page.limit);
+      state.selectedTaskId = null;
+      state.selectedNode = '';
+      state.lastUserScrollMs = 0;
+      const master = document.querySelector<HTMLElement>('.master');
+      if (master) master.scrollTop = 0;
+      return poll();
+    }
+    case 'upstream':
+    case 'goal': {
+      const focus = id || (action === 'goal' ? state.selectedTaskId : null);
+      resetPage();
+      state.goal = attr('goal');
+      state.query = '';
+      clearTimeout(searchTimer);
+      (document.getElementById('fleet-query') as HTMLInputElement).value = '';
+      if (state.filter !== 'all') void setPrefs({ filter: 'all' });
+      state.selectedTaskId = focus;
+      if (id) state.selectedRunByTask.delete(id);
+      const refresh = poll();
+      const request = sequence;
+      await refresh;
+      if (request !== sequence) return;
+      if (id && !state.board?.tasks.some(item => item.task_id === id)) showToast(label('找不到上游任务', 'Input task unavailable'));
+      const revision = Number(attr('revision'));
+      if (id && revision && state.board?.task_detail?.task_id === id) {
+        const run = state.board.task_detail.runs_prompts.find(r => r.revision === revision) ??
+          state.board.tasks.find(task => task.task_id === id)?.runs.find(r => r.revision === revision);
+        if (!run) showToast(label('找不到指定修订，请核对当前版本。', 'Revision unavailable. Check the displayed version.'));
+        else {
+          state.selectedRunByTask.set(id, run.run_id);
+          await poll();
+        }
+      }
+      return;
+    }
     case 'set-stream-filter':
       state.streamFilter = attr('stream-filter') || 'all';
       break;
@@ -144,9 +253,9 @@ document.addEventListener('click', async ev => {
       if (node.runId && node.taskId) state.selectedRunByTask.set(node.taskId, node.runId);
       else if (node.taskId) state.selectedRunByTask.delete(node.taskId);
       state.streamFilter = 'all';
-      if (window.innerWidth < 1160) void setPrefs({ stage_mode: 'inspector' });
-      else renderBoard();
+      void setPrefs({ stage_mode: 'inspector' });
       await poll();
+      if (state.selectedNode !== node.id) return;
       const el = Array.from(document.querySelectorAll<HTMLElement>('[data-event]')).find(el => el.dataset.event === node.id);
       (el ?? document.getElementById(node.kind === 'firewall' ? 'inspector-hero' : 'inspector-head'))?.scrollIntoView?.({ block: 'nearest' });
       return;
@@ -192,15 +301,22 @@ document.addEventListener('click', async ev => {
     }
     case 'cancel-task':
       if (!id || state.cancelingTasks.has(id)) return;
-      if (state.confirmCancelTask !== id) {
-        state.confirmCancelTask = id;
-        setTimeout(() => { if (state.confirmCancelTask === id) { state.confirmCancelTask = null; renderBoard(); } }, 3500);
+      const guard = id + '/' + attr('target');
+      if (state.confirmCancelTask !== guard) {
+        state.confirmCancelTask = guard;
+        setTimeout(() => { if (state.confirmCancelTask === guard) { state.confirmCancelTask = null; renderBoard(); } }, 3500);
         break;
       }
       state.confirmCancelTask = null;
       state.cancelingTasks.add(id);
       renderBoard();
-      try { await callTool('passbox_cancel', { task_id: id }); await poll(); }
+      try {
+        const result = await callTool('passbox_cancel', { task_id: id, expected_run_id: attr('target') || null });
+        if (result.isError) throw Error();
+        const data = JSON.parse(result.content?.[0]?.text || '{}');
+        if (data.pending || data.confirmed_exited === false) showToast(label('已请求停止，等待进程退出', 'Stop requested. Waiting for exit.'));
+        await poll();
+      } catch { showToast(label('取消未确认，请刷新状态', 'Cancellation unconfirmed. Refresh status.')); }
       finally { state.cancelingTasks.delete(id); renderBoard(); }
       return;
     default: return;
@@ -212,7 +328,12 @@ window.addEventListener('pointerdown', () => { state.pointerDown = true; });
 const endPointer = () => { state.pointerDown = false; flushPending(); };
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', endPointer);
+let wide = window.innerWidth >= 760;
 window.addEventListener('resize', () => {
+  if (wide !== (window.innerWidth >= 760)) {
+    wide = !wide;
+    renderBoard();
+  }
   if (state.selectedTaskId && !state.board?.task_detail && detailVisible()) void poll();
 });
 document.addEventListener('scroll', ev => {
@@ -237,6 +358,6 @@ if (!document.documentElement.hasAttribute('data-theme') && window.matchMedia?.(
   document.documentElement.setAttribute('data-theme', 'dark');
 }
 if (typeof ResizeObserver === 'function') new ResizeObserver(notifyInlineHeight).observe(document.getElementById('root')!);
-void connect(ingest, () => { renderBoard(); void poll(); }).then(ready => {
+void connect(ingest, () => { renderBoard(); void poll(); }, hostFocus).then(ready => {
   if (ready) { renderBoard(); void poll(); }
 });

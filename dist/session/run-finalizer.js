@@ -6,10 +6,19 @@ import { captureWorkspaceSnapshot, computeTreeDiff, computeUnexpectedFiles, runV
 import { buildInitialDelegationPrompt, buildResumeSteerPrompt, captureProcessIdentity, classifyExitReason, resolveEffectiveCodexModel, } from '../adapters/index.js';
 import { readJsonWithRetry, withDirectoryLock, writeAtomicJson, } from '../observability/index.js';
 import { boundActivitySummary } from '../firewall/budgets.js';
+import { bindInputs, checkRunInputs, DEFAULT_RUN_MS } from './input-bindings.js';
+import { readCheckpoint, saveCheckpoint, targetStillRunning } from './recovery.js';
+import { RUNTIME_VERSION } from '../runtime-version.js';
+import { summarizeAssessment } from '../handoffs.js';
+import { redactSensitiveText } from '../observability/redact.js';
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const WORKER_ENTRYPOINT_PATH = path.join(SELF_DIR, 'run-worker.js');
 export function normalizeWorkspaceComparisonKey(workspacePath) {
-    const resolved = path.resolve(workspacePath);
+    let resolved = path.resolve(workspacePath);
+    try {
+        resolved = fs.realpathSync.native(resolved);
+    }
+    catch { /* A removed worktree may no longer exist. */ }
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 export function readTaskRecordLocked(archive, taskId) {
@@ -19,6 +28,19 @@ export function readTaskRecordLocked(archive, taskId) {
     }
     return readJsonWithRetry(stateFile);
 }
+// Queue admission and delivery can see the same measurement. Preserve the
+// previous caller-only format on the first update to an older task.
+export function mergeTaskCaller(task, caller) {
+    for (const measurement of [task.caller?.usage, caller.usage]) {
+        if (!measurement)
+            continue;
+        const records = task.caller_measurements ??= [];
+        if (!records.some(m => m.source === measurement.source && m.measurement_id === measurement.measurement_id)) {
+            records.push(measurement);
+        }
+    }
+    task.caller = { ...task.caller, ...caller };
+}
 export function mutateTaskRecord(archive, taskId, mutator) {
     return withDirectoryLock(archive.taskLockDir(taskId), () => {
         const task = readTaskRecordLocked(archive, taskId);
@@ -27,6 +49,25 @@ export function mutateTaskRecord(archive, taskId, mutator) {
         writeAtomicJson(archive.taskStateFile(taskId), task);
         return out;
     });
+}
+export function registerTarget(archive, taskId, runId, pid) {
+    // Record the PID before the slower process lookup, so a crash during lookup
+    // leaves a conservative writer reservation, never a falsely free workspace.
+    mutateTaskRecord(archive, taskId, task => {
+        const run = task.runs.find(r => r.run_id === runId);
+        if (!run || task.active_run_id !== runId)
+            throw new Error(`Stale worker for ${taskId}/${runId}.`);
+        run.target_pid = pid;
+        run.target_identity = null;
+    });
+    if (pid) {
+        const identity = captureProcessIdentity(pid);
+        mutateTaskRecord(archive, taskId, task => {
+            const run = task.runs.find(r => r.run_id === runId);
+            if (run?.target_pid === pid)
+                run.target_identity = identity;
+        });
+    }
 }
 function quoteWinCreateProcessArg(value) {
     if (!value)
@@ -172,13 +213,58 @@ export async function finalizeRunAndPublishRevision(params) {
     if (runSnapshot.published_revision !== null) {
         return { publishedRevision: runSnapshot.published_revision, spawnedQueuedRunSpec: null };
     }
+    if (taskSnapshot.active_run_id !== runId)
+        throw new Error(`Stale worker for ${taskId}/${runId}.`);
+    // meta.json commits the revision. A crash before the task pointer was written must
+    // never replay verification or replace the evidence already exposed by recall IDs.
+    if (fs.existsSync(archive.revisionMetaFile(taskId, taskSnapshot.current_revision + 1))) {
+        return commitRevision(params);
+    }
     const runPaths = archive.runPaths(taskId, runId);
     const workspace = taskSnapshot.execution_workspace;
+    if (targetStillRunning(runSnapshot))
+        throw new Error(`Writer still active for ${taskId}/${runId}.`);
+    const evidenceErrors = new Set();
+    let checkpoint;
+    try {
+        checkpoint = readCheckpoint(runPaths.runDir);
+        if (checkpoint) {
+            params = { ...params, ...checkpoint.execution, skipVerification: true, verificationSkipReason: 'recovery' };
+        }
+    }
+    catch {
+        evidenceErrors.add('Incomplete workspace evidence: cannot read the finalization checkpoint.');
+        params = { ...params, skipVerification: true, verificationSkipReason: 'recovery' };
+    }
     const effectiveNativeEvents = [...params.nativeEvents];
+    const recordEvidenceError = (error) => {
+        const detail = redactSensitiveText(error instanceof Error ? error.message : String(error)).slice(0, 300);
+        evidenceErrors.add(`Incomplete workspace evidence: ${detail}`);
+    };
+    function snapshotOrFallback(fallbackOid) {
+        try {
+            return captureWorkspaceSnapshot(workspace);
+        }
+        catch (error) {
+            recordEvidenceError(error);
+            return { ...taskSnapshot.baseline_snapshot, tree_oid: fallbackOid, scope_notes: [] };
+        }
+    }
+    function diff(from, to) {
+        try {
+            return computeTreeDiff(workspace, from, to);
+        }
+        catch (error) {
+            recordEvidenceError(error);
+            // The compatibility counters are placeholders. evidence_incomplete, the
+            // diagnostic and an absent execution delta distinguish them from a clean run.
+            return computeTreeDiff(workspace, to, to);
+        }
+    }
     const isCancelRequested = () => Boolean(params.signal?.aborted || fs.existsSync(runPaths.cancelFlagFile));
     let effectiveExecutionStatus = isCancelRequested() ? 'canceled' : params.executionStatus;
     // 1. Capture post-Codex execution snapshot
-    const execSnap = captureWorkspaceSnapshot(workspace);
+    const execSnap = checkpoint?.snapshot ?? snapshotOrFallback(runSnapshot.pre_run_tree_oid);
     // 2. Run independent verify_commands if configured, enabled, and not canceled
     const hasVerifyCommands = Boolean(taskSnapshot.contract.verify_commands?.length);
     const verifyDisabled = process.env.PASSBOX_DISABLE_VERIFY_COMMANDS === '1' ||
@@ -192,14 +278,21 @@ export async function finalizeRunAndPublishRevision(params) {
             message: 'verify_commands disabled by PASSBOX_DISABLE_VERIFY_COMMANDS.',
         });
     }
-    const shouldVerify = !params.skipVerification &&
+    const shouldVerify = !evidenceErrors.size &&
+        !params.skipVerification &&
         !verifyDisabled &&
         effectiveExecutionStatus !== 'canceled' &&
         !isCancelRequested() &&
         hasVerifyCommands;
-    let verifyOutcome = { status: 'not_run', results: [], combinedLog: '', aborted: false, truncated: false };
+    let verifyOutcome = checkpoint?.verification ??
+        { status: 'not_run', results: [], combinedLog: '', aborted: false, truncated: false };
+    if (hasVerifyCommands && !checkpoint?.verification && params.verificationSkipReason === 'recovery') {
+        effectiveNativeEvents.push({ source: 'native_harness_event',
+            message: 'No complete verification result survived. Recovery did not execute verify_commands.' });
+    }
     const recordActivity = (kind, label, status) => archive.appendRunActivity(taskId, runId, { at: new Date().toISOString(), kind, label, status });
     if (shouldVerify) {
+        saveCheckpoint(runPaths.runDir, params, execSnap);
         recordActivity('phase', 'verifying', 'started');
         mutateTaskRecord(archive, taskId, (t) => {
             const r = t.runs.find((x) => x.run_id === runId);
@@ -220,17 +313,8 @@ export async function finalizeRunAndPublishRevision(params) {
                 recordActivity('command', 'verify[' + index + ']: ' + label, status);
             },
             onChildSpawned(pid) {
-                mutateTaskRecord(archive, taskId, (t) => {
-                    const r = t.runs.find((x) => x.run_id === runId);
-                    if (r)
-                        r.target_pid = pid;
-                });
+                registerTarget(archive, taskId, runId, pid);
             },
-        });
-        mutateTaskRecord(archive, taskId, (t) => {
-            const r = t.runs.find((x) => x.run_id === runId);
-            if (r)
-                r.target_pid = null;
         });
         if (verifyOutcome.aborted || isCancelRequested()) {
             effectiveExecutionStatus = 'canceled';
@@ -241,20 +325,46 @@ export async function finalizeRunAndPublishRevision(params) {
             });
         }
     }
-    // 3. Capture post-verify snapshot if verification ran so test side-effects are isolated
-    const finalSnap = shouldVerify ? captureWorkspaceSnapshot(workspace) : execSnap;
-    // 4. Compute deterministic diffs
-    const ledgerDiff = computeTreeDiff(workspace, taskSnapshot.baseline_snapshot.tree_oid, finalSnap.tree_oid);
-    const deltaDiff = computeTreeDiff(workspace, taskSnapshot.latest_tree_oid, finalSnap.tree_oid);
+    // A checkpoint also covers an interrupted verification, whose partial writes
+    // must be kept separate from Codex changes even when its result is unknown.
+    const finalSnap = checkpoint?.finalSnapshot ??
+        (shouldVerify || checkpoint ? snapshotOrFallback(execSnap.tree_oid) : execSnap);
+    if (!checkpoint && !evidenceErrors.size && params.verificationSkipReason !== 'recovery') {
+        saveCheckpoint(runPaths.runDir, { ...params, executionStatus: effectiveExecutionStatus }, execSnap, verifyOutcome, finalSnap);
+    }
+    const ledgerDiff = diff(taskSnapshot.baseline_snapshot.tree_oid, finalSnap.tree_oid);
+    const deltaDiff = taskSnapshot.baseline_snapshot.tree_oid === taskSnapshot.latest_tree_oid
+        ? ledgerDiff
+        : diff(taskSnapshot.latest_tree_oid, finalSnap.tree_oid);
     const execDeltaDiff = execSnap.tree_oid !== finalSnap.tree_oid
-        ? computeTreeDiff(workspace, taskSnapshot.latest_tree_oid, execSnap.tree_oid)
+        ? diff(taskSnapshot.latest_tree_oid, execSnap.tree_oid)
         : null;
     const driftDiff = taskSnapshot.latest_tree_oid !== runSnapshot.pre_run_tree_oid
-        ? computeTreeDiff(workspace, taskSnapshot.latest_tree_oid, runSnapshot.pre_run_tree_oid)
+        ? diff(taskSnapshot.latest_tree_oid, runSnapshot.pre_run_tree_oid)
         : null;
     const verifySideDiff = execSnap.tree_oid !== finalSnap.tree_oid
-        ? computeTreeDiff(workspace, execSnap.tree_oid, finalSnap.tree_oid)
+        ? diff(execSnap.tree_oid, finalSnap.tree_oid)
         : null;
+    // The legacy exec_delta includes changes between runs. Keep that interval
+    // intact and expose the actual pre-run -> post-execution interval separately.
+    const executionDelta = driftDiff
+        ? diff(runSnapshot.pre_run_tree_oid, execSnap.tree_oid)
+        : execDeltaDiff ?? deltaDiff;
+    for (const message of evidenceErrors)
+        effectiveNativeEvents.unshift({ source: 'native_harness_event', message });
+    let verificationNotRunReason;
+    if (verifyOutcome.status === 'not_run') {
+        if (!hasVerifyCommands)
+            verificationNotRunReason = 'not_configured';
+        else if (effectiveExecutionStatus === 'canceled' || verifyOutcome.aborted)
+            verificationNotRunReason = 'canceled';
+        else if (params.skipVerification)
+            verificationNotRunReason = params.verificationSkipReason ?? 'skipped';
+        else if (verifyDisabled)
+            verificationNotRunReason = 'disabled';
+        else
+            verificationNotRunReason = 'skipped';
+    }
     const unexpectedFiles = computeUnexpectedFiles(ledgerDiff.files.map((f) => f.path), taskSnapshot.contract.expected_files);
     const combinedLogs = [
         params.stderrSummary ? `=== codex stderr excerpt ===\n${params.stderrSummary}` : '',
@@ -272,26 +382,15 @@ export async function finalizeRunAndPublishRevision(params) {
                 executionStatus: effectiveExecutionStatus,
                 exitCode: params.exitCode,
             }));
-    let spawnedQueuedRunSpec = null;
-    let publishedRevision = 0;
-    mutateTaskRecord(archive, taskId, (task) => {
-        const run = task.runs.find((r) => r.run_id === runId);
-        if (!run)
-            return;
-        if (run.published_revision !== null) {
-            publishedRevision = run.published_revision;
-            return;
-        }
+    return commitRevision(params, (task, run, nextRev) => {
         const effectiveModel = params.resolvedModel !== undefined ? params.resolvedModel : (run.resolved_model ?? null);
         const effectiveSource = params.modelSource ?? run.model_source ?? (run.requested_model ? 'explicit' : 'codex_cli_default');
         const effectiveEffort = params.reasoningEffort !== undefined ? params.reasoningEffort : (run.reasoning_effort ?? null);
-        const nextRev = task.current_revision + 1;
-        publishedRevision = nextRev;
         const terminalStatus = effectiveExecutionStatus === 'succeeded' ? 'completed'
             : effectiveExecutionStatus === 'canceled' ? 'canceled' : 'failed';
         recordActivity('phase', 'completed', terminalStatus);
         const summary = boundActivitySummary(archive.readRunActivities(taskId, runId));
-        archive.publishImmutableRevision({
+        return archive.publishImmutableRevision({
             taskId,
             runId,
             revision: nextRev,
@@ -300,24 +399,31 @@ export async function finalizeRunAndPublishRevision(params) {
             ledgerPerFilePatches: ledgerDiff.perFilePatches,
             deltaPerFilePatches: deltaDiff.perFilePatches,
             ...(execDeltaDiff ? { execDeltaPatch: execDeltaDiff.fullPatch } : {}),
+            ...(!evidenceErrors.size && { executionPatch: executionDelta.fullPatch }),
             ...(verifySideDiff ? { verifySideEffectPatch: verifySideDiff.fullPatch } : {}),
             verifyLogs: combinedLogs,
-            ...(shouldVerify && fs.existsSync(runPaths.verifyLogFile)
+            ...(fs.existsSync(runPaths.verifyLogFile)
                 ? { verifyLogSourceFile: runPaths.verifyLogFile }
                 : {}),
             rawTraceSourceFile: runPaths.rawTraceFile,
             metadataWithoutRecall: {
+                runtime: run.runtime,
+                handoff: summarizeAssessment(run.handoff, params.review?.assessments),
+                ...(run.inputs?.length ? { inputs: run.inputs } : {}),
+                ...(params.review ? { review: params.review } : {}),
                 task_id: taskId,
                 run_id: runId,
                 revision: nextRev,
                 published_at: finishedIso,
                 from_tree_oid: task.latest_tree_oid,
+                pre_run_tree_oid: runSnapshot.pre_run_tree_oid,
                 exec_tree_oid: execSnap.tree_oid,
                 final_tree_oid: finalSnap.tree_oid,
                 baseline_tree_oid: task.baseline_snapshot.tree_oid,
                 execution_status: effectiveExecutionStatus,
                 reported_status: params.reportedStatus,
                 verification_status: verifyOutcome.status,
+                ...(verificationNotRunReason && { verification_not_run_reason: verificationNotRunReason }),
                 exit_code: params.exitCode,
                 exit_reason: effectiveExitReason,
                 duration_ms: computedDurationMs,
@@ -328,6 +434,10 @@ export async function finalizeRunAndPublishRevision(params) {
                 ledger_files: ledgerDiff.files,
                 delta_totals: deltaDiff.totals,
                 delta_files: deltaDiff.files,
+                ...(evidenceErrors.size ? { evidence_incomplete: true } : {
+                    execution_delta_totals: executionDelta.totals,
+                    execution_delta_files: executionDelta.files,
+                }),
                 ...(execDeltaDiff
                     ? {
                         exec_delta_totals: execDeltaDiff.totals,
@@ -342,29 +452,60 @@ export async function finalizeRunAndPublishRevision(params) {
                 unverified_blockers: params.blockers,
                 unverified_counter_evidence: params.counterEvidence,
                 native_events: effectiveNativeEvents,
-                snapshot_notes: finalSnap.scope_notes,
+                snapshot_notes: [...evidenceErrors, ...finalSnap.scope_notes],
                 usage: params.usage,
                 activities: summary.activities,
                 activities_omitted_count: summary.omitted_count,
             },
         });
+    });
+}
+function commitRevision(params, publish) {
+    const { archive, taskId, runId } = params;
+    let spawnedQueuedRunSpec = null;
+    let publishedRevision = 0;
+    mutateTaskRecord(archive, taskId, (task) => {
+        const run = task.runs.find((r) => r.run_id === runId);
+        if (!run)
+            throw new Error(`Missing run ${taskId}/${runId}.`);
+        if (run.published_revision !== null) {
+            publishedRevision = run.published_revision;
+            return;
+        }
+        if (task.active_run_id !== runId)
+            throw new Error(`Stale worker for ${taskId}/${runId}.`);
+        const nextRev = task.current_revision + 1;
+        const exists = fs.existsSync(archive.revisionMetaFile(taskId, nextRev));
+        const published = exists || !publish
+            ? archive.readRevisionMetadata(taskId, nextRev)
+            : publish(task, run, nextRev);
+        if (published.task_id !== taskId || published.run_id !== runId || published.revision !== nextRev) {
+            throw new Error(`Revision ${nextRev} does not belong to ${taskId}/${runId}.`);
+        }
+        publishedRevision = nextRev;
+        const effectiveExecutionStatus = published.execution_status;
         run.status = effectiveExecutionStatus;
+        if (published.handoff)
+            run.handoff = published.handoff;
         run.phase = 'completed';
-        run.finished_at = finishedIso;
+        run.finished_at = published.published_at;
         run.published_revision = nextRev;
-        run.exit_code = params.exitCode;
-        run.exit_reason = effectiveExitReason;
-        run.duration_ms = computedDurationMs;
-        run.resolved_model = effectiveModel;
-        run.model_source = effectiveSource;
-        run.reasoning_effort = effectiveEffort;
+        run.exit_code = published.exit_code ?? null;
+        run.exit_reason = published.exit_reason;
+        run.duration_ms = published.duration_ms;
+        run.resolved_model = published.resolved_model;
+        run.model_source = published.model_source;
+        run.reasoning_effort = published.reasoning_effort;
+        run.target_pid = null;
+        run.target_identity = null;
+        delete run.recovery_reason;
         if (params.lastEvent) {
             run.last_event = params.lastEvent;
-            run.last_event_at = finishedIso;
+            run.last_event_at = published.published_at;
         }
         run.error_summary = params.stderrSummary || null;
         task.current_revision = nextRev;
-        task.latest_tree_oid = finalSnap.tree_oid;
+        task.latest_tree_oid = published.final_tree_oid;
         // Check FIFO steer queue if execution was not explicitly canceled
         const queue = Array.isArray(task.queued_steers)
             ? [...task.queued_steers]
@@ -372,12 +513,28 @@ export async function finalizeRunAndPublishRevision(params) {
                 ? [task.queued_steer]
                 : [];
         if (queue.length > 0 && effectiveExecutionStatus !== 'canceled' && !run.cancel_requested_at) {
-            const queued = queue.shift();
+            const queued = queue[0];
+            let inputs;
+            let startTree;
+            try {
+                if (published.evidence_incomplete)
+                    throw new Error('Incomplete evidence.');
+                inputs = bindInputs(archive, queued.inputs ?? run.inputs, task.intent, task.repo_root, taskId, task);
+                startTree = captureWorkspaceSnapshot(task.execution_workspace).tree_oid;
+                checkRunInputs(inputs, startTree, nextRev, queued.expected_revision);
+            }
+            catch {
+                task.queue_blocked_reason = 'input_or_workspace_unconfirmed';
+                task.active_run_id = null;
+                task.state = 'idle';
+                return;
+            }
+            queue.shift();
+            const timeout_ms = queued.timeout_ms ?? run.timeout_ms ?? DEFAULT_RUN_MS;
             task.queued_steers = queue;
             task.queued_steer = queue[0] ?? null;
-            if (queued.caller) {
-                task.caller = { ...(task.caller ?? {}), ...queued.caller };
-            }
+            if (queued.caller)
+                mergeTaskCaller(task, queued.caller);
             if (queued.model) {
                 task.preferred_model = queued.model;
             }
@@ -413,10 +570,12 @@ export async function finalizeRunAndPublishRevision(params) {
                 resumeThreadId,
                 role: task.role,
                 parent_task_id: task.parent_task_id,
-                changedFilesFromBaseline: ledgerDiff.files.map((f) => f.path),
+                intent: task.intent, goal_id: task.goal_id, inputs,
+                changedFilesFromBaseline: published.ledger_files.map((f) => f.path),
             });
             const nextRunPaths = archive.runPaths(taskId, nextRunId);
             const spec = {
+                server_version: RUNTIME_VERSION,
                 data_dir: archive.dataDir,
                 task_id: taskId,
                 run_id: nextRunId,
@@ -425,10 +584,11 @@ export async function finalizeRunAndPublishRevision(params) {
                 resume_thread_id: resumeThreadId,
                 model: nextModel,
                 reasoning_effort: nextEffort,
-                timeout_ms: 30 * 60 * 1000,
+                timeout_ms, intent: task.intent,
             };
             writeAtomicJson(nextRunPaths.specFile, spec);
             const nextRun = {
+                runtime: { server: RUNTIME_VERSION },
                 run_id: nextRunId,
                 task_id: taskId,
                 sequence: nextSeq,
@@ -444,7 +604,8 @@ export async function finalizeRunAndPublishRevision(params) {
                 started_at: new Date().toISOString(),
                 finished_at: null,
                 cancel_requested_at: null,
-                pre_run_tree_oid: finalSnap.tree_oid,
+                pre_run_tree_oid: startTree,
+                inputs, timeout_ms,
                 published_revision: null,
                 exit_code: null,
                 exit_reason: null,
@@ -484,7 +645,7 @@ export async function finalizeRunAndPublishRevision(params) {
 }
 export function buildFollowUpRunPrompt(params) {
     if (params.resumeThreadId) {
-        return buildResumeSteerPrompt(params.instruction);
+        return buildResumeSteerPrompt(params.instruction, params);
     }
     return buildInitialDelegationPrompt({
         objective: params.objective,
@@ -492,6 +653,7 @@ export function buildFollowUpRunPrompt(params) {
         role: params.role,
         parent_task_id: params.parent_task_id,
         resetInstruction: params.instruction,
+        intent: params.intent, goal_id: params.goal_id, inputs: params.inputs,
         existingChangedFiles: params.changedFilesFromBaseline,
     });
 }

@@ -31,6 +31,46 @@ describe('M4 Evidence Firewall & M6 Recall Pagination Budgets', () => {
     });
   });
 
+  it('bounds launch diagnostics to their own run and keeps local output paths out of MCP text', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'passbox-launch-fw-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const archive = new ArchiveStore(dir);
+    const firewall = new EvidenceFirewall(archive);
+    const error = 'Error: Failed to open last message file "D:\\private-dir\\out": path contains a reparse point';
+    const task = {
+      task_id: 'pb_launch', state: 'idle', current_revision: 1, execution_workspace: '/repo',
+      runs: [{ run_id: 'run_1', status: 'failed', exit_code: 1, error_summary: error, published_revision: 1 }],
+    } as TaskRecord;
+    fs.mkdirSync(archive.revisionDir(task.task_id, 1), { recursive: true });
+    fs.writeFileSync(archive.revisionMetaFile(task.task_id, 1), JSON.stringify({
+      run_id: 'run_1', revision: 1, execution_status: 'failed', reported_status: 'missing', verification_status: 'not_run',
+      resolved_model: 'explicit', ledger_files: [], ledger_totals: { files_changed: 0 }, unexpected_files: [],
+      external_drift_files: [], verify_side_effect_files: [], snapshot_notes: [], verify_results: [],
+      unverified_blockers: [], unverified_counter_evidence: [], recall_ids: { logs: 'logs' },
+      native_events: [error, error.slice(0, -35), 'Worker exception: Configured Codex binary does not exist or is not executable: D:\\private-dir\\codex']
+        .map(message => ({ source: 'native_harness_event', message })),
+    }));
+    const status = firewall.formatStatusResponse(task, null);
+    assert.ok(mcpWireSerializedBytes(status) <= 512);
+    assert.equal(JSON.parse(status).failure_code, 'codex_output_reparse_point');
+    for (const sinceRevision of [0, 1]) {
+      for (const hard_max_bytes of [1024, 32768]) {
+        const response = firewall.formatCollectResponse({ task, activeRun: null, sinceRevision, waitedMs: 0, budget: { hard_max_bytes } });
+        assert.ok(mcpWireSerializedBytes(response) <= hard_max_bytes);
+        assert.doesNotMatch(response, /private-dir/);
+        assert.equal(JSON.parse(response).failure_code, 'codex_output_reparse_point');
+      }
+    }
+    const activeRun = { ...task.runs[0], run_id: 'run_2', status: 'running' as const, published_revision: null };
+    task.runs.push(activeRun);
+    task.state = 'running';
+    const waiting = JSON.parse(firewall.formatCollectResponse({ task, activeRun, sinceRevision: 1, waitedMs: 0 }));
+    assert.equal(waiting.failure_code, undefined);
+    assert.equal(waiting.active_run.failure_code, undefined);
+    assert.equal(waiting.published_run.failure_code, 'codex_output_reparse_point');
+    assert.equal(JSON.parse(firewall.formatStatusResponse(task, activeRun)).failure_code, undefined);
+  });
+
   it('bounds queue previews by count and bytes and reads legacy single-slot queues', () => {
     const queued = { instruction: 'Inspect\nAPI_KEY=fixture-credential ' + '中😀'.repeat(50),
       queued_at: '2026-10-01T12:00:00.000Z', reset_context: false };

@@ -19,8 +19,8 @@ export interface CodexConfigDefaults {
 export declare function parseCodexConfigTomlText(tomlText: string): CodexConfigDefaults;
 export declare function readCodexConfigDefaults(explicitCodexHome?: string): CodexConfigDefaults;
 /**
- * Inspects the first 16 KiB of Codex's native session rollout file (`~/.codex/sessions/...`)
- * for `threadId` to extract the exact runtime `model` and `effort` negotiated by Codex CLI.
+ * Prefer the latest turn context. A resumed thread may have changed model or
+ * effort, so never combine fields across turns or scan an unbounded history.
  */
 export declare function readCodexSessionRolloutModel(threadId: string | null | undefined, explicitCodexHome?: string): {
     model: string | null;

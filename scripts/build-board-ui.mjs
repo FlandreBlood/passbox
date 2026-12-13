@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const { version } = JSON.parse(fs.readFileSync(path.join(root, '.antigravity-plugin', 'plugin.json'), 'utf8'));
+if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/.test(version)) {
+  throw new Error('Invalid plugin version for the board');
+}
+const { RUNTIME_VERSION } = await import('../dist/runtime-version.js');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+if (version !== RUNTIME_VERSION || version !== pkg.version) throw new Error('Server, board and package versions must match.');
 const config = ts.getParsedCommandLineOfConfigFile(path.join(root, 'tsconfig.ui.json'), {}, {
   ...ts.sys,
   onUnRecoverableConfigFileDiagnostic: diagnostic => { throw new Error(String(diagnostic.messageText)); },
@@ -39,5 +46,6 @@ const script = `(() => {
 const read = file => fs.readFileSync(path.join(root, 'ui', file), 'utf8');
 const html = read('board.html')
   .replace('/* BOARD_CSS */', () => read('board.css'))
-  .replace('/* BOARD_JS */', () => script.replace(/<\/script/gi, '<\\/script'));
+  .replace('/* BOARD_JS */', () => script.replace(/<\/script/gi, '<\\/script'))
+  .replaceAll('__PASSBOX_VERSION__', version);
 fs.writeFileSync(path.join(root, 'assets/board.html'), html);

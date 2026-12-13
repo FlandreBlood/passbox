@@ -45,7 +45,7 @@ function applyContext(ctx: HostContext) {
   }
 }
 
-export async function connect(onPayload: (payload: ToolResult) => void, onContext: () => void) {
+export async function connect(onPayload: (payload: ToolResult) => void, onContext: () => void, onFocus: (taskId: string) => void) {
   window.addEventListener('message', event => {
     if (event.source && event.source !== window.parent) return;
     const msg = event.data;
@@ -59,7 +59,7 @@ export async function connect(onPayload: (payload: ToolResult) => void, onContex
     } else if (msg.method === 'ping' && msg.id !== undefined) {
       window.parent.postMessage({ jsonrpc: '2.0', id: msg.id, result: {} }, '*');
     } else if (msg.method === 'ui/notifications/tool-input' && typeof msg.params?.arguments?.task_id === 'string') {
-      state.initialFocusTaskId = state.selectedTaskId = msg.params.arguments.task_id;
+      onFocus(msg.params.arguments.task_id);
     } else if (msg.method === 'ui/notifications/tool-result') {
       onPayload(msg.params);
     } else if (msg.method === 'ui/notifications/host-context-changed') {
@@ -70,7 +70,7 @@ export async function connect(onPayload: (payload: ToolResult) => void, onContex
   for (const version of ['2026-01-26', '2025-11-25', '2025-06-18']) {
     try {
       const init = await request<{ hostContext?: HostContext }>('ui/initialize', {
-        protocolVersion: version, appInfo: { name: 'Passbox Status Board', version: '0.2.0' },
+        protocolVersion: version, appInfo: { name: 'Passbox Status Board', version: '__PASSBOX_VERSION__' },
         appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
       });
       applyContext(init.hostContext ?? {});

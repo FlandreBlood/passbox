@@ -159,6 +159,8 @@ export function withDirectoryLock<T>(lockDir: string, fn: () => T, timeoutMs = 1
   }
 }
 
+export class StateLockTimeout extends Error {}
+
 export async function withDirectoryLockAsync<T>(
   lockDir: string,
   fn: () => Promise<T>,
@@ -187,7 +189,7 @@ export async function withDirectoryLockAsync<T>(
       }
       tryReapStaleLock(lockDir);
       if (Date.now() >= deadline) {
-        throw new Error(
+        throw new StateLockTimeout(
           `Timed out acquiring Passbox state lock (${lastCode || 'contended'}): ${lockDir}`
         );
       }

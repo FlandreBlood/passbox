@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { ClaimItem, ExecutorFinalReport, ReportedStatus } from '../types.js';
+import type { Assessment, ClaimItem, ExecutorFinalReport, ReportedStatus } from '../types.js';
 import { redactSensitiveText } from '../observability/redact.js';
 
 /**
@@ -41,6 +41,31 @@ export const EXECUTOR_OUTPUT_JSON_SCHEMA = {
     },
   },
 } as const;
+
+export const REVIEW_OUTPUT_JSON_SCHEMA = {
+  ...EXECUTOR_OUTPUT_JSON_SCHEMA,
+  required: [...EXECUTOR_OUTPUT_JSON_SCHEMA.required, 'findings', 'coverage', 'limitations'],
+  properties: {
+    ...EXECUTOR_OUTPUT_JSON_SCHEMA.properties,
+    findings: EXECUTOR_OUTPUT_JSON_SCHEMA.properties.blockers,
+    coverage: EXECUTOR_OUTPUT_JSON_SCHEMA.properties.blockers,
+    limitations: EXECUTOR_OUTPUT_JSON_SCHEMA.properties.blockers,
+  },
+};
+
+const verdicts: Assessment['verdict'][] = ['supported', 'contradicted', 'partial', 'insufficient'];
+export const COMPARISON_OUTPUT_JSON_SCHEMA = {
+  ...REVIEW_OUTPUT_JSON_SCHEMA,
+  required: [...REVIEW_OUTPUT_JSON_SCHEMA.required, 'assessments'],
+  properties: {
+    ...REVIEW_OUTPUT_JSON_SCHEMA.properties,
+    assessments: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['target', 'verdict', 'claim', 'evidence'],
+      properties: { ...EXECUTOR_OUTPUT_JSON_SCHEMA.properties.blockers.items.properties,
+        target: { type: 'string' }, verdict: { type: 'string', enum: verdicts } },
+    } },
+  },
+};
 
 function normalizeClaimItems(raw: unknown): ClaimItem[] | null {
   if (!Array.isArray(raw)) return null;
@@ -100,9 +125,26 @@ export function parseExecutorReportText(rawText: string | null | undefined): {
     return { reportedStatus: 'invalid', report: null };
   }
 
+  const hasReview = ['findings', 'coverage', 'limitations', 'assessments'].some(k => k in obj);
+  const assessments: Assessment[] = [];
+  if ('assessments' in obj) {
+    if (!Array.isArray(obj.assessments)) return { reportedStatus: 'invalid', report: null };
+    for (const row of obj.assessments) {
+      const item = normalizeClaimItems([row])?.[0];
+      if (!item || typeof row.target !== 'string' || !/^[FCB][1-9]\d{0,8}$/.test(row.target) || !verdicts.includes(row.verdict)) {
+        return { reportedStatus: 'invalid', report: null };
+      }
+      assessments.push({ ...item, target: row.target, verdict: row.verdict });
+    }
+  }
+  const findings = normalizeClaimItems(obj.findings === undefined ? [] : obj.findings);
+  const coverage = normalizeClaimItems(obj.coverage === undefined ? [] : obj.coverage);
+  const limitations = normalizeClaimItems(obj.limitations === undefined ? [] : obj.limitations);
+  if (!findings || !coverage || !limitations) return { reportedStatus: 'invalid', report: null };
   return {
     reportedStatus: obj.status,
     report: {
+      ...(hasReview ? { review: { findings, coverage, limitations, ...('assessments' in obj && { assessments }) } } : {}),
       status: obj.status,
       blockers,
       counter_evidence: counterEvidence,

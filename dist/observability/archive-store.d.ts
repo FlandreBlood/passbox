@@ -22,6 +22,7 @@ export interface PublishRevisionInput {
     ledgerPerFilePatches?: Map<string, string>;
     deltaPerFilePatches?: Map<string, string>;
     execDeltaPatch?: string;
+    executionPatch?: string;
     verifySideEffectPatch?: string;
     verifyLogs: string;
     verifyLogSourceFile?: string;
@@ -52,9 +53,12 @@ export declare function sliceUtf8BufferAligned(buf: Buffer, startByte: number, m
 };
 export declare class ArchiveStore {
     readonly dataDir: string;
+    private readonly legacyRanges;
+    private readonly roots;
     constructor(explicitDataDir?: string);
     readUiPrefs(): UiPreferences;
     updateUiPrefs(patch: Record<string, unknown>): UiPreferences;
+    private root;
     tasksRootDir(): string;
     worktreesRootDir(): string;
     recallRegistryDir(): string;
@@ -91,5 +95,6 @@ export declare class ArchiveStore {
     readRevisionMetadata(taskId: string, revision: number): RevisionMetadata;
     readRevisionDiffText(taskId: string, revision: number, cumulative: boolean): string;
     readPerFileDiffsMap(taskId: string, revision: number, paths: string[], scope?: 'delta' | 'ledger'): Map<string, string>;
+    private legacyFileRange;
     paginateRecall(recallId: string, cursor?: string, maxContentBytes?: number): PaginatedRecallSlice;
 }

@@ -52,6 +52,23 @@ function withLocation(link, match) {
         ...(column === undefined ? {} : { column }),
     };
 }
+// Preserve punctuation and prose as text. Match whole tokens only, then apply
+// the same workspace, realpath and line checks as a single-file reference.
+const LOCATIONS = /(^|[\s,;，；、|([（【{“"'])((?:`[^`\r\n]+`|(?:[a-zA-Z]:[\\/]|file:\/\/\/)?[^\s,;，；、|()（）【】[\]{}"“”'`<>:]+(?::[1-9]\d*(?:[:-][1-9]\d*)?|#L[1-9]\d*(?:-L[1-9]\d*)?)))(?=$|[\s,;，；、|)）】\]}"”'。])/gu;
+export function resolveEvidenceLinks(workspace, evidence, visibleLength) {
+    const links = [];
+    // One extra character prevents a clipped line number becoming a different link.
+    for (const match of evidence.slice(0, visibleLength + 1).matchAll(LOCATIONS)) {
+        const start = match.index + match[1].length;
+        const end = start + match[2].length;
+        if (end > visibleLength || links.length === 12)
+            break;
+        const link = resolveEvidenceFileLink(workspace, match[2]);
+        if (link)
+            links.push({ start, end, link });
+    }
+    return links;
+}
 export function resolveEvidenceFileLink(workspace, evidence) {
     if (!evidence || INVALID_PATH_TEXT.test(evidence))
         return null;

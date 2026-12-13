@@ -1,6 +1,6 @@
 {
   "name": "passbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Antigravity native cross-harness orchestration plugin for Gemini and Codex collaboration via context isolation, deterministic evidence collection, and selective steering.",
   "type": "module",
   "license": "MIT",

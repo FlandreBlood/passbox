@@ -19,6 +19,10 @@ export interface FakeCodexStepBehavior {
     status: 'completed' | 'partial' | 'blocked';
     blockers?: Array<{ claim: string; evidence?: string | null }>;
     counter_evidence?: Array<{ claim: string; evidence?: string | null }>;
+    assessments?: import('../../src/types.js').Assessment[];
+    findings?: Array<{ claim: string; evidence: string | null }>;
+    coverage?: Array<{ claim: string; evidence: string | null }>;
+    limitations?: Array<{ claim: string; evidence: string | null }>;
   };
   turn_failed?: string;
   approval_declined?: string;
@@ -268,6 +272,10 @@ async function main(): Promise<void> {
     const rep = step.report ?? { status: 'completed', blockers: [], counter_evidence: [] };
     finalMessageText = JSON.stringify({
       status: rep.status,
+      assessments: rep.assessments,
+      findings: rep.findings,
+      coverage: rep.coverage,
+      limitations: rep.limitations,
       blockers: (rep.blockers ?? []).map((b) => ({ claim: b.claim, evidence: b.evidence ?? null })),
       counter_evidence: (rep.counter_evidence ?? []).map((c) => ({
         claim: c.claim,

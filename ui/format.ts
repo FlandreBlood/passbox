@@ -179,7 +179,10 @@ export function modeLabel(mode: string) {
 }
 
 export function isTaskAttention(task: BoardTaskItem) {
+  if (task.needs_attention != null) return task.needs_attention;
   if (task.state === 'running') return false;
+  const run = task.runs.at(-1);
+  if (run && (run.reported_status !== 'completed' || ['failed', 'error'].includes(run.verification_status))) return true;
   const st = task.executor.status;
   return st === 'failed' || st === 'timed_out' || st === 'canceled';
 }

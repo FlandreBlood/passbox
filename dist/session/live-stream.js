@@ -1,10 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseExecutorReportText } from '../adapters/codex-schema.js';
+import { isCliNotice } from '../adapters/codex-adapter.js';
 import { truncateUtf8ByBytes } from '../firewall/budgets.js';
 import { redactArgv, redactSensitiveText } from '../observability/redact.js';
 import { readTokenUsage } from '../token-usage.js';
 import { resolveWorkspaceFileLink } from './board-links.js';
+export function reviewCounts(review, blockers, counter_evidence) {
+    return { findings: review.findings.length, coverage: review.coverage.length,
+        limitations: review.limitations.length, blockers, counter_evidence };
+}
+// Older adapters recorded CLI notices as failed activities. Keep the archived
+// data intact and normalize only known messages for display and time matching.
+export function displayActivity(item) {
+    return item.kind === 'notice' && item.status === 'failed' && isCliNotice(item.label.replace(/^notice:\s*/i, ''))
+        ? { ...item, status: 'info' } : item;
+}
 // Work on complete records so a credential prefix or item id is never lost
 // when the seek lands inside a long command, JSON string or diagnostic.
 function readTail(file, bytes, minSuffixBytes = 1) {
@@ -250,8 +261,8 @@ export function readLiveStream(archive, taskId, workspace, run, meta, telemetry)
         ? path.join(archive.revisionDir(taskId, run.published_revision), 'raw_trace.jsonl')
         : paths.rawTraceFile;
     const trace = readTail(traceFile, 2 * 1024 * 1024);
-    const activities = fs.existsSync(paths.activitiesFile)
-        ? archive.readRunActivities(taskId, run.run_id) : meta?.activities ?? [];
+    const activities = (fs.existsSync(paths.activitiesFile)
+        ? archive.readRunActivities(taskId, run.run_id) : meta?.activities ?? []).map(displayActivity);
     // Native events often omit wall-clock time. Pair the metadata emitted by
     // the same adapter callback with its trace occurrence when available.
     const times = new Map();
@@ -287,11 +298,13 @@ export function readLiveStream(archive, taskId, workspace, run, meta, telemetry)
         const entryUsage = ev.item ? readTokenUsage(item.usage) ?? eventUsage : eventUsage;
         const key = !event.startsWith('turn.') && typeof item.id === 'string' ? 'item:' + safeText(item.id, 128) : 'trace:' + position;
         const previous = timeline.get(key);
-        const kind = safeText(event.startsWith('turn.') ? 'turn' : item.type ?? previous?.kind ?? event, 96);
+        const notice = item.type === 'error' && event === 'item.completed' && item.status !== 'failed' && !item.error &&
+            !(typeof item.exit_code === 'number' && item.exit_code !== 0) && isCliNotice(item.message);
+        const kind = notice ? 'notice' : safeText(event.startsWith('turn.') ? 'turn' : item.type ?? previous?.kind ?? event, 96);
         if (!entryUsage && !previous?.usage && !['reasoning', 'command_execution', 'mcp_tool_call', 'web_search', 'collab_tool_call',
-            'file_change', 'agent_message', 'turn', 'phase', 'error'].includes(kind))
+            'file_change', 'agent_message', 'turn', 'phase', 'error', 'notice'].includes(kind))
             continue;
-        const status = eventStatus(event, item, kind);
+        const status = notice ? 'info' : eventStatus(event, item, kind);
         const activityKind = { command_execution: 'command', mcp_tool_call: 'tool', web_search: 'tool',
             agent_message: 'notice', error: 'notice' }[kind] ?? kind;
         const observed = !trace.offset && event !== 'item.updated' &&
@@ -300,7 +313,7 @@ export function readLiveStream(archive, taskId, workspace, run, meta, telemetry)
         const stamp = ev.timestamp ?? item.timestamp ?? ev.at ?? observed;
         const at = typeof stamp === 'string' && Number.isFinite(Date.parse(stamp))
             ? new Date(stamp).toISOString() : null;
-        const entry = { key, kind, text: kind, ...previous, status, at: previous?.at ?? at };
+        const entry = { key, text: kind, ...previous, kind, status, at: previous?.at ?? at };
         if (entryUsage)
             entry.usage = entryUsage;
         if (at)
@@ -348,9 +361,11 @@ export function readLiveStream(archive, taskId, workspace, run, meta, telemetry)
                 const { report } = parseExecutorReportText(item.text);
                 if (report) {
                     const claims = (list) => list.slice(0, 5).map(c => ({
-                        claim: safeText(c.claim, 384), evidence: c.evidence && safeText(c.evidence, 192),
+                        claim: safeText(c.claim, 384, false, entry), evidence: c.evidence && safeText(c.evidence, 192, false, entry),
                     }));
                     entry.report = { verified: false, status: report.status, blockers: claims(report.blockers), counter_evidence: claims(report.counter_evidence) };
+                    if (report.review)
+                        entry.report_counts = reviewCounts(report.review, report.blockers.length, report.counter_evidence.length);
                     entry.truncated ||= report.blockers.length > 5 || report.counter_evidence.length > 5;
                 }
             }

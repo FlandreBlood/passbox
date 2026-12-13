@@ -50,28 +50,31 @@ export function splitUnifiedDiffByFile(fullPatch) {
     let currentPath = null;
     let pendingDeletedPath = null;
     let inHeader = false;
-    let chunkLines = [];
-    const flush = () => {
-        if (currentPath && chunkLines.length > 0) {
-            byFile.set(currentPath, `${chunkLines.join('\n').trimEnd()}\n`);
+    let chunkStart = -1;
+    let offset = 0;
+    // Parse headers separately from the original patch. Whitespace, CRLF and even
+    // a final context line consisting of a single space belong to the hunk.
+    const flush = (end) => {
+        if (currentPath && chunkStart >= 0) {
+            const patch = fullPatch.slice(chunkStart, end);
+            byFile.set(currentPath, (byFile.get(currentPath) ?? '') + patch);
         }
         currentPath = null;
         pendingDeletedPath = null;
         inHeader = false;
-        chunkLines = [];
     };
     for (const rawLine of lines) {
         const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
         if (line.startsWith('diff --git ')) {
-            flush();
+            flush(offset);
+            chunkStart = offset;
             inHeader = true;
             const match = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
             if (match) {
                 currentPath = normalizeRepoRelPath(match[2]);
             }
-            chunkLines.push(line);
         }
-        else if (chunkLines.length > 0) {
+        else if (chunkStart >= 0) {
             if (inHeader) {
                 if (line.startsWith('@@ ') || line.startsWith('Binary files ')) {
                     inHeader = false;
@@ -92,10 +95,10 @@ export function splitUnifiedDiffByFile(fullPatch) {
                     currentPath = normalizeRepoRelPath(stripTrailingDiffTab(line.slice(6)));
                 }
             }
-            chunkLines.push(line);
         }
+        offset += rawLine.length + 1;
     }
-    flush();
+    flush(fullPatch.length);
     return byFile;
 }
 export function analyzeGuardSignals(perFilePatches) {
@@ -173,7 +176,8 @@ function parseNumstatZ(raw) {
         const parts = token.split('\t');
         if (parts.length < 3)
             continue;
-        const [insStr, delStr, inlinePath] = parts;
+        const [insStr, delStr] = parts;
+        const inlinePath = parts.slice(2).join('\t');
         const binary = insStr === '-' || delStr === '-';
         const insertions = binary ? 0 : Number(insStr) || 0;
         const deletions = binary ? 0 : Number(delStr) || 0;
@@ -229,6 +233,11 @@ export function computeTreeDiff(repoRoot, fromTreeOid, toTreeOid) {
     const patchRes = runGitSync(repoRoot, [
         'diff',
         '-M',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
         '--unified=3',
         fromTreeOid,
         toTreeOid,
@@ -257,7 +266,7 @@ export function computeTreeDiff(repoRoot, fromTreeOid, toTreeOid) {
         const omitReason = classifyOmitReason(relPath, binary, Buffer.byteLength(filePatch, 'utf8'));
         const omitted = Boolean(omitReason);
         if (!omitted && filePatch) {
-            previewPatchChunks.push(filePatch.trimEnd());
+            previewPatchChunks.push(filePatch);
         }
         const oldPath = st?.oldPath ?? nm?.oldPath;
         files.push({
@@ -280,7 +289,7 @@ export function computeTreeDiff(repoRoot, fromTreeOid, toTreeOid) {
             net_lines: totalIns - totalDel,
         },
         fullPatch,
-        previewEligiblePatch: previewPatchChunks.length ? `${previewPatchChunks.join('\n')}\n` : '',
+        previewEligiblePatch: previewPatchChunks.join(''),
         perFilePatches,
         guardSignals: analyzeGuardSignals(perFilePatches),
     };

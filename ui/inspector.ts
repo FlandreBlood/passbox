@@ -1,4 +1,5 @@
-import type { BoardFileLink, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, LiveEntry } from '../src/types.js';
+import { renderHandoff, renderEvidence, purpose, artifactButton, label, verificationNote, reportSummary, reviewPhase, UI_VERSION } from './review.js';
+import type { Assessment, ClaimItem, BoardFileLink, BoardRevisionDetail, BoardTaskDetail, BoardTaskItem, LiveEntry } from '../src/types.js';
 import { state, t } from './state.js';
 import { agentNodeId, eventNodeId } from './flow-graph.js';
 import { esc, formatMeasuredUsage, exitBadgeClass, execStatusBadge, reportedStatusBadge, verifyStatusBadge, modelSourceLabel, modeLabel, phaseLabel, renderLabeledPhaseTrack, formatClock, formatCompactNum, formatDuration, estimatedTokenBadge, measuredTokenBadge } from './format.js';
@@ -9,6 +10,29 @@ function renderFileReference(cssClass: string, display: string, raw: string, lin
   return '<button type="button" class="' + cssClass + '" data-action="open-file" data-uri="' +
     esc(link.uri) + '" data-uri-line="' + esc(link.uri_with_line) + '" data-raw="' + esc(raw) +
     '">' + esc(display) + '</button>';
+}
+
+function renderClaimEvidence(item: ClaimItem & { evidence_link?: BoardFileLink | null }) {
+  const text = item.evidence;
+  if (!text) return '';
+  if (!item.evidence_links?.length) return renderFileReference('claim-ev', text, text, item.evidence_link ?? null);
+  let cursor = 0;
+  let html = '';
+  for (const { start, end, link } of item.evidence_links) {
+    if (start < cursor || end <= start || end > text.length) continue;
+    const reference = text.slice(start, end);
+    html += esc(text.slice(cursor, start)) + renderFileReference('claim-ev', reference, reference, link);
+    cursor = end;
+  }
+  return `<div class="claim-ev">${html}${esc(text.slice(cursor))}</div>`;
+}
+
+function renderVerdict(item: Assessment) {
+  const verdict = {
+    contradicted: label('与证据矛盾', 'Contradicted'), partial: label('部分支持', 'Partial support'),
+    insufficient: label('证据不足', 'Insufficient evidence'), supported: label('支持', 'Supported'),
+  }[item.verdict];
+  return `<span class="chip ${item.verdict === 'supported' ? 'neutral' : 'warn'}">${esc(item.target)} · ${esc(verdict)}</span>`;
 }
 
 function renderActivities(taskId: string, run: BoardRevisionDetail, defaultOpen: boolean) {
@@ -145,13 +169,15 @@ function renderLiveStreamCard(detail: BoardTaskDetail | null, run: BoardRevision
     const files = (e.files || []).map(f => '<div>' +
       renderFileReference('file-path', f.path, f.path, f.file_link) + '</div>').join('');
     const report = e.report;
-    const claims = report ? ([[t('secBlockers'), report.blockers], [t('secCounter'), report.counter_evidence]] as const)
-      .map(([label, list]) => '<div style="margin-top:4px;font-size:11px;font-weight:600">' + esc(label) + ' (' + list.length + ')</div>' +
+    const counts = e.report_counts;
+    const claims = report ? ([[t('secBlockers'), report.blockers, counts?.blockers], [t('secCounter'), report.counter_evidence, counts?.counter_evidence]] as const)
+      .map(([label, list, total]) => '<div style="margin-top:4px;font-size:11px;font-weight:600">' + esc(label) + ' (' + list.length + (total && total > list.length ? ' / ' + total : '') + ')</div>' +
         list.map(c => '<pre>' + esc([c.claim, c.evidence].filter(Boolean).join(' · ')) + '</pre>').join('')).join('') : '';
     const statusCls = e.status === 'completed' ? 'ok' : e.status === 'failed' ? 'err' :
       e.status === 'running' ? 'info' : (e.status === 'declined' || e.status === 'canceled') ? 'warn' : 'neutral';
     const content = report
-      ? '<div><strong>' + esc(t('fwReportTitle') + ' · ' + reportedStatusBadge(report.status).text) + '</strong></div>' + claims
+      ? '<div><strong>' + esc(t('fwReportTitle') + ' · ' + reportedStatusBadge(report.status).text) + '</strong></div>' +
+        (counts ? `<div class="delivery-row">${esc(reportSummary(counts))}<button class="link" data-action="jump-section" data-section="claims">${label('查看审查详情', 'Review details')} ↑</button></div>` : '') + claims
       : e.kind === 'reasoning' || e.kind === 'agent_message'
         ? '<div class="stream-prose">' + esc(e.text) + '</div>'
         : e.kind === 'command_execution' || e.kind === 'verify'
@@ -161,14 +187,14 @@ function renderLiveStreamCard(detail: BoardTaskDetail | null, run: BoardRevision
     const nodeId = eventNodeId(detail.task_id, run.run_id, e.key);
     const kinds: Record<string, string> = t('eventKinds');
     const selectable = ['command_execution', 'mcp_tool_call', 'web_search', 'file_change', 'verify'].includes(e.kind);
-    const label = esc(kinds[e.kind] || e.kind);
+    const kindLabel = esc(kinds[e.kind] || e.kind);
     const message = report ? [report.status, ...report.blockers.concat(report.counter_evidence)
       .map(c => [c.claim, c.evidence].filter(Boolean).join(' · '))].join('\n') : e.text;
     const tokens = e.usage ? measuredTokenBadge(e.usage, t(e.kind === 'turn' && e.status === 'completed' ? 'tokTurnSnapshot' : 'tokMeasured')) : estimatedTokenBadge(
       [message, e.arguments, e.result, e.aggregated_output, e.error, ...(e.files || []).map(f => f.path)]
         .filter(Boolean).join('\n'));
     return '<div data-event="' + esc(nodeId) + '" class="stream-row kind-' + esc(e.kind) + (state.selectedNode === nodeId ? ' selected' : '') + '"><div class="stream-meta"><time class="mono">' +
-      esc(formatClock(e.at)) + '</time>' + (selectable ? '<button data-action="inspect-node" data-node="' + esc(nodeId) + '">' + label + '</button>' : '<b>' + label + '</b>') + '<span class="chip ' + statusCls + '">' +
+      esc(formatClock(e.at)) + '</time>' + (selectable ? '<button data-action="inspect-node" data-node="' + esc(nodeId) + '">' + kindLabel + '</button>' : '<b>' + kindLabel + '</b>') + '<span class="chip ' + statusCls + '">' +
       esc(e.status === 'running' ? t('execRunning') : t('activityStatuses')[e.status] || e.status) + '</span>' +
       (e.duration_ms != null ? '<span class="mono">' + esc(formatDuration(e.duration_ms)) + '</span>' : '') +
       (e.exit_code != null ? '<span class="chip mono ' + (e.exit_code === 0 ? 'ok' : 'err') + '">exit=' + esc(e.exit_code) + '</span>' : '') +
@@ -199,12 +225,13 @@ function renderLiveStreamCard(detail: BoardTaskDetail | null, run: BoardRevision
 
 export function renderInspector(task: BoardTaskItem) {
   const isRunning = task.state === 'running';
-  const isConfirmingCancel = state.confirmCancelTask === task.task_id;
+  const target = isRunning ? task.executor.run_id : null;
+  const isConfirmingCancel = state.confirmCancelTask === task.task_id + '/' + (target || '');
   const isCanceling = state.cancelingTasks.has(task.task_id);
-  const cancelBtnHtml = isRunning
+  const cancelBtnHtml = isRunning || task.queue_blocked_reason
     ? '<button type="button" class="danger-btn" data-action="cancel-task" data-task="' +
-      esc(task.task_id) + '">' +
-      esc(isCanceling ? t('canceling') : isConfirmingCancel ? t('cancelConfirm') : t('cancelBtn')) +
+      esc(task.task_id) + '" data-target="' + esc(target) + '">' +
+      esc(isCanceling ? t('canceling') : isConfirmingCancel ? t('cancelConfirm') : !isRunning ? label('清空队列', 'Clear queue') : t('cancelBtn')) +
       '</button>'
     : '';
 
@@ -219,8 +246,11 @@ export function renderInspector(task: BoardTaskItem) {
   if (Array.isArray(task.runs) && task.runs.length > 0) {
     const selectedRunId =
       state.selectedRunByTask.get(task.task_id) || task.runs[task.runs.length - 1].run_id;
-    const activeDetail =
-      task.runs.find((r) => r.run_id === selectedRunId) || task.runs[task.runs.length - 1];
+    const activeDetail = task.runs.find((r) => r.run_id === selectedRunId);
+    if (!activeDetail) {
+      parts.head = `<div class="inspector-empty">${esc(t('waiting'))}</div>`;
+      return parts;
+    }
 
     const detail = state.board?.task_detail?.task_id === task.task_id ? state.board.task_detail : null;
     const rounds = detail?.runs_prompts.length
@@ -232,10 +262,10 @@ export function renderInspector(task: BoardTaskItem) {
       const rDot = status === 'running' ? 'pulse' : status === 'succeeded' ? 'ok' : !status || status === 'canceled' ? '' : 'err';
       const rTitle = 'revision' in r && r.revision != null ? 'rev-' + r.revision + ' · ' + r.run_id : r.run_id;
       return '<button type="button" class="rev-pill' + (rActive ? ' active' : '') +
-        '" data-action="select-run" data-task="' + esc(task.task_id) + '" data-run="' + esc(r.run_id) + '">' +
+         '" aria-pressed="' + rActive + '" title="' + esc(rTitle) + '" data-action="select-run" data-task="' + esc(task.task_id) + '" data-run="' + esc(r.run_id) + '">' +
         '<span class="dot ' + rDot + '"></span>' +
-        '<span class="mono">' + esc(rTitle) + '</span>' +
-        '<span style="opacity:0.75">(' + esc(modeLabel(r.mode)) + ')</span></button>';
+        '<span class="mono">' + esc('revision' in r && r.revision ? 'r' + r.revision : '#' + r.sequence) + '</span>' +
+        '<span style="opacity:0.75">(' + esc('handoff' in r && r.handoff ? reviewPhase(r.handoff.phase) : modeLabel(r.mode)) + ')</span></button>';
     }).join('') + '</div>';
 
     const exB = execStatusBadge(activeDetail.execution_status);
@@ -249,7 +279,11 @@ export function renderInspector(task: BoardTaskItem) {
 
     run = activeDetail;
     duration = rRoundDur;
-    usage = run.usage ?? (detail?.selected_run_id === run.run_id ? detail.selected_run_live?.usage : undefined);
+    usage = run.usage ?? undefined;
+    const counts = run.review_counts ?? (run.review && {
+      findings: run.review.findings.length, coverage: run.review.coverage.length, limitations: run.review.limitations.length,
+      blockers: run.unverified_blockers.length, counter_evidence: run.unverified_counter_evidence.length,
+    });
     const heroHtml = '<div class="hero-band">' +
       renderLabeledPhaseTrack(activeDetail.execution_status === 'running' ? task.executor.phase : 'completed', activeDetail.execution_status === 'running') +
       '<div class="firewall-grid">' +
@@ -257,39 +291,42 @@ export function renderInspector(task: BoardTaskItem) {
       '<div class="fw-label"><span>' + esc(t('fwExecTitle')) + '</span><span class="mono">' + esc(formatDuration(rRoundDur)) + '</span></div>' +
       '<div class="fw-value"><span class="chip ' + exB.cls + '">' + esc(exB.text) + '</span>' +
       '<span class="chip ' + rExitCls + '">' + esc(rExitText) + '</span></div>' +
-      '<div class="fw-sub">exit_code: ' + esc(activeDetail.exit_code === null ? '—' : activeDetail.exit_code) +
-      (activeDetail.thread_id ? ' · thread: ' + esc(activeDetail.thread_id.slice(0, 12)) + '…' : '') + '</div></div>' +
+      '<div class="fw-sub">' + (activeDetail.execution_status === 'running' && run.timeout_ms ?
+        label('剩余 ', 'Remaining ') + formatDuration(run.timeout_ms - (rRoundDur ?? 0)) :
+        label('退出码 ', 'Exit code ') + esc(activeDetail.exit_code ?? '—')) + '</div></div>' +
       '<div class="fw-box tone-' + rpB.cls + '">' +
       '<div class="fw-label"><span>' + esc(t('fwReportTitle')) + '</span></div>' +
       '<div class="fw-value"><span class="chip ' + rpB.cls + '">' + esc(rpB.text) + '</span></div>' +
-      '<div class="fw-sub">blockers: ' + (activeDetail.unverified_blockers ? activeDetail.unverified_blockers.length : 0) +
-      ' · counter: ' + (activeDetail.unverified_counter_evidence ? activeDetail.unverified_counter_evidence.length : 0) + '</div></div>' +
+      '<div class="fw-sub">' + (counts ? esc(reportSummary(counts)) :
+        ['missing', 'invalid'].includes(run.reported_status) ? label('无可用报告', 'Report unavailable') :
+        label('阻碍 ', 'Blockers ') + run.unverified_blockers.length + label(' · 反证 ', ' · Counterevidence ') + run.unverified_counter_evidence.length) + '</div></div>' +
       '<div class="fw-box tone-' + vrB.cls + '">' +
       '<div class="fw-label"><span>' + esc(t('fwVerifyTitle')) + '</span></div>' +
       '<div class="fw-value"><span class="chip ' + vrB.cls + '">' + esc(vrB.text) + '</span></div>' +
-      '<div class="fw-sub">commands: ' + (activeDetail.verify_results ? activeDetail.verify_results.length : 0) + '</div></div>' +
+      '<div class="fw-sub">' + verificationNote(activeDetail) + '</div></div>' +
       '</div>' +
       '</div>';
 
-    const renderClaimsSection = (title: string, items: BoardRevisionDetail['unverified_blockers'], kindCls: string) => {
+    const renderClaimsSection = (title: string, items: (ClaimItem | Assessment)[], kindCls: string, prefix = '#', total?: number) => {
       if (!Array.isArray(items) || items.length === 0) return '';
       const rows = items.map((it, idx) =>
         '<div class="claim-item ' + kindCls + '">' +
-        '<div class="claim-head"><span class="claim-idx">#' + (idx + 1) + '</span><div>' + esc(it.claim) + '</div></div>' +
-        (it.evidence ? renderFileReference('claim-ev', it.evidence, it.evidence, it.evidence_link) : '') +
+        '<div class="claim-head">' + ('verdict' in it ? renderVerdict(it) : '<span class="claim-idx">' + prefix + (idx + 1) + '</span>') +
+        '<div>' + esc(it.claim) + '</div></div>' + renderClaimEvidence(it) +
+        (it.truncated ? `<small class="preview-note">${esc(t('truncated'))} · ${label('请查看原始报告', 'See original report')}</small>` : '') +
         '</div>'
       ).join('');
       return '<div class="detail-section" data-section-id="claims">' +
         '<div class="sec-title"><span>' + esc(title) + '</span><span class="section-counts">' +
         estimatedTokenBadge(items.map(it => [it.claim, it.evidence].filter(Boolean).join('\n')).join('\n')) +
-        '<span class="chip mono neutral">' + items.length + '</span></span></div>' +
+        '<span class="chip mono neutral">' + items.length + (total && total > items.length ? ' / ' + total : '') + '</span></span></div>' +
         '<div class="claim-list">' + rows + '</div></div>';
     };
 
     const dt = activeDetail.delta_totals;
     const filesHtml = Array.isArray(activeDetail.delta_files) && activeDetail.delta_files.length > 0
       ? '<div class="detail-section" data-section-id="files">' +
-        '<div class="sec-title"><span>' + esc(t('secFiles')) + '</span>' +
+        '<div class="sec-title"><span>' + esc(t('secFiles')) + (dt && dt.files_changed > activeDetail.delta_files.length ? ' · ' + activeDetail.delta_files.length + '/' + dt.files_changed : '') + '</span>' +
         '<span class="section-counts">' + estimatedTokenBadge(activeDetail.delta_files.map(f =>
           '[' + f.status + '] ' + f.path + ' +' + f.insertions + ' -' + f.deletions).join('\n')) + '<span class="diff-stat">' +
         (dt ? '<span class="ins">+' + dt.insertions + '</span><span class="del">-' + dt.deletions + '</span> · ' : '') +
@@ -304,7 +341,7 @@ export function renderInspector(task: BoardTaskItem) {
             '<span class="diff-bar" aria-hidden="true">' +
             '<span class="diff-bar-ins" style="width:' + insPct + '%"></span>' +
             '<span class="diff-bar-del" style="width:' + delPct + '%"></span></span>' +
-            '<span class="diff-stat"><span class="ins">+' + f.insertions + '</span><span class="del">-' + f.deletions + '</span></span></div>';
+            '<span class="diff-stat"><span class="ins">+' + f.insertions + '</span><span class="del">-' + f.deletions + '</span></span>' + artifactButton(f.recall_id, f.path, 'Diff') + '</div>';
         }).join('') +
         '</div></div>'
       : '';
@@ -337,8 +374,15 @@ export function renderInspector(task: BoardTaskItem) {
         '</div></div>'
       : '';
 
-    const blockersHtml = renderClaimsSection(t('secBlockers'), activeDetail.unverified_blockers, 'is-blocker');
-    const counterHtml = renderClaimsSection(t('secCounter'), activeDetail.unverified_counter_evidence, 'is-counter');
+    const review = run.review;
+    const reviewHtml = review ? [
+      renderClaimsSection(label('逐项查证结论 · 模型自报', 'Item assessments · unverified'), review.assessments ?? [], 'assessments'),
+      renderClaimsSection(label('审查发现 · 待核实', 'Reported findings · unverified'), review.findings, 'is-blocker', 'F', counts?.findings),
+      renderClaimsSection(label('已检查范围 · 模型自报', 'Reported coverage'), review.coverage, 'is-counter', 'S', counts?.coverage),
+      renderClaimsSection(label('未覆盖与限制 · 模型自报', 'Reported limitations'), review.limitations, 'is-blocker', 'L', counts?.limitations),
+    ].join('') || '<div class="detail-section">' + label('报告没有列出发现、覆盖范围或限制。', 'No findings, coverage or limitations reported.') + '</div>' : '';
+    const blockersHtml = renderClaimsSection(t('secBlockers'), activeDetail.unverified_blockers, 'is-blocker', 'B', counts?.blockers);
+    const counterHtml = renderClaimsSection(t('secCounter'), activeDetail.unverified_counter_evidence, 'is-counter', 'C', counts?.counter_evidence);
     const streamHtml = renderLiveStreamCard(detail, activeDetail);
     const promptHtml = renderPromptCard(task, detail, activeDetail);
     const activitiesDefaultOpen = activeDetail.execution_status === 'running' &&
@@ -346,9 +390,12 @@ export function renderInspector(task: BoardTaskItem) {
     const activitiesHtml = renderActivities(task.task_id, activeDetail, activitiesDefaultOpen);
 
     const jumpItems = [
-      ['prompt', t('jumpPrompt'), Boolean(promptHtml)],
-      ['claims', t('jumpClaims'), Boolean(blockersHtml || counterHtml)],
+      ['claims', t('jumpClaims'), Boolean(reviewHtml || blockersHtml || counterHtml)],
+      ['evidence', label('证据', 'Evidence'), Boolean(run.revision)],
+      ['verify', label('验证', 'Checks'), Boolean(verifyCmdsHtml)],
       ['files', t('jumpFiles'), Boolean(filesHtml)],
+      ['steer', t('steer'), true],
+      ['prompt', t('jumpPrompt'), Boolean(promptHtml)],
       ['stream', t('jumpStream'), Boolean(streamHtml)],
       ['activities', t('jumpActivities'), Boolean(activitiesHtml)],
     ].filter((x) => x[2]);
@@ -358,10 +405,10 @@ export function renderInspector(task: BoardTaskItem) {
       ).join('') + '</div>';
     }
 
-    parts.hero = heroHtml;
+    parts.hero = renderHandoff(task, run) + heroHtml;
     parts.prompt = promptHtml;
     parts.stream = streamHtml;
-    parts.findings = blockersHtml + counterHtml + filesHtml + verifyCmdsHtml;
+    parts.findings = reviewHtml + blockersHtml + counterHtml + renderEvidence(task, run) + verifyCmdsHtml + filesHtml;
     parts.activities = activitiesHtml + eventsHtml;
   }
 
@@ -380,20 +427,33 @@ export function renderInspector(task: BoardTaskItem) {
     [t('executionWorkspace'), task.execution_workspace || task.workspace],
     [t('workspaceMode'), t(task.workspace_mode === 'worktree' ? 'wsWorktree' : 'wsSnapshot')],
     [t('revision'), run?.revision === null ? t('unpublishedRun') : 'rev-' + (run?.revision ?? task.current_revision)],
-    [t('runDuration'), formatDuration(duration)],
-    [t('tokensLabel'), usage ? formatMeasuredUsage(usage, false) : '—'],
+    [t('runDuration'), formatDuration(duration) + label(' · 仅统计执行用时，不含宿主确认', ' · Execution only, excluding host confirmation')],
+    [label('前端 / 当前服务端', 'UI / current server'), UI_VERSION + ' / ' + (state.board?.server_version ?? label('未知', 'Unknown'))],
+    [label('本轮服务端 / 执行进程', 'Run server / worker'), [run?.runtime?.server, run?.runtime?.worker].map(v => v ?? label('未知', 'Unknown')).join(' / ')],
+    [label('轮次', 'Run'), run?.run_id || '—'],
+    [label('原生线程', 'Native thread'), run?.thread_id || '—'],
+    [label('执行时限', 'Run limit'), formatDuration(run?.timeout_ms)],
+    [t('tokensLabel'), usage ? formatMeasuredUsage(usage, false) : '—' + (run?.usage_note ? ' · ' + run.usage_note : '')],
     [t('cacheRate'), hitRate],
+    ...(run?.usage_note ? [[label('计量说明', 'Usage note'), {
+      no_thread: label('缺少线程 ID', 'Thread ID missing'), counter_reset: label('计数器重置', 'Counter reset'),
+      missing: label('未记录', 'No reading'), gap: label('读数跨越多轮', 'Reading spans multiple runs'), pending: label('等待上报', 'Awaiting data'),
+    }[run.usage_note]]] : []),
   ];
   parts.head = '<div class="inspector-head">' +
     '<div class="inspector-head-top"><div style="min-width:0;flex:1">' +
     '<button type="button" class="icon-btn back-button" data-action="back">' + esc(t('back')) + '</button>' +
+    '<div class="task-context"><span>' + esc(task.workspace_name) + '</span> / ' + esc(purpose(task)) +
+    (task.intent && task.role ? ' · ' + esc(task.role) : '') +
+    (task.goal_id ? ' / <button class="link" data-action="goal" data-goal="' + esc(task.goal_id) + '">' + esc(task.goal_id) + '</button>' : '') + '</div>' +
     '<h2>' + esc(task.title || task.objective) + '</h2>' +
     '<button type="button" class="chip mono clickable" data-action="copy-id" data-copy="' + esc(task.task_id) + '">' + esc(task.task_id) + '</button>' +
+    '<span class="route">' + esc(coord.model || coord.agent) + ' → ' + esc(executorModel || t('cliDefault')) + ' · ' + esc(t(task.workspace_mode === 'worktree' ? 'wsWorktree' : 'wsSnapshot')) + '</span>' +
     '</div>' + cancelBtnHtml + '</div>' +
-    revTabsHtml +
-    jumpBarHtml +
+    '<div class="run-rail">' + revTabsHtml + jumpBarHtml + '</div>' +
     '</div>';
-  parts.hero = '<dl class="metadata-inspector">' + rows.map(([label, value]) =>
-    '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + parts.hero;
+  parts.hero += '<details class="meta" data-disclosure="' + esc(task.task_id + '/' + run?.run_id + '/meta') + '"><summary>▸ ' +
+    label('执行环境与用量', 'Environment & usage') + '<span>' + esc((usage ? formatMeasuredUsage(usage) : '—') + (run?.usage_note ? label(' · 计量不完整', ' · Incomplete usage') : '')) + '</span></summary><dl class="metadata-inspector">' + rows.map(([label, value]) =>
+    '<div><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl></details>';
   return parts;
 }

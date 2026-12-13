@@ -498,6 +498,9 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       assert.ok(html.includes('ui/initialize'));
       assert.ok(html.includes('Passbox 状态面板'));
       assert.ok(html.includes('Passbox Mission Control'));
+      const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.antigravity-plugin', 'plugin.json'), 'utf8'));
+      assert.equal(html.split('<small class="brand-version">v' + manifest.version + '</small>').length - 1, 2);
+      assert.ok(!html.includes('__PASSBOX_VERSION__'));
       assert.equal(/<script\s+src=/i.test(html), false, 'MCP App HTML must be self-contained with zero external script CDNs');
 
       // Parse & execute inline <script> in node:vm to catch any JS syntax/runtime errors and verify SEP-1865 handshake!
@@ -629,6 +632,8 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
           reset_context: false, truncated: true }],
       });
       const refreshedLiveRun = liveTask.runs.at(-1);
+      refreshedLiveRun.inputs = [{ task_id: 'pb_upstream', relation: 'reviews', revision: 2, latest_revision: 3,
+        match: 'changed', tree_oid: 'a'.repeat(40), latest_tree_oid: 'b'.repeat(40) }];
       assert.equal(refreshedLiveRun.execution_status, 'running');
       assert.ok(refreshedLiveRun.activities.some((a: RunActivityItem) => a.label === 'web_search: follow-up lookup'));
 
@@ -879,6 +884,9 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       const hero = dom.getElementById('inspector-hero')!;
       assert.doesNotMatch(head.innerHTML, /metadata-inspector/);
       assert.match(hero.innerHTML, /metadata-inspector/);
+      assert.match(hero.innerHTML, /上游代码已变化/);
+      assert.match(hero.innerHTML, /data-task="pb_upstream" data-revision="2"/);
+      assert.match(hero.innerHTML, /data-task="pb_upstream" data-revision="3"/);
       assert.match(hero.innerHTML, /协作角色<\/dt><dd>reviewer/);
       assert.match(hero.innerHTML, /上游任务<\/dt><dd>pb_upstream/);
       assert.match(hero.innerHTML, /E:\/worktrees\/独立工作区/);
@@ -986,7 +994,10 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       usageDetail.runs_prompts[1].instruction_full = '**Follow up**';
       usageDetail.selected_run_live.entries.push({ key: 'verify:0', kind: 'verify', status: 'completed', at: null,
         text: 'npm test', aggregated_output: '全部通过' });
-      usageBoard.structuredContent.tasks[0].runs[1].verify_results = [
+      const reviewed = usageBoard.structuredContent.tasks[0].runs[1];
+      reviewed.review = { findings: [{ claim: 'Inspect <untrusted-html>' }], coverage: [], limitations: [{claim: 'Missing race case'}] };
+      reviewed.recall_ids = { ...reviewed.recall_ids, execution_diff: 'rc_execution_example' };
+      reviewed.verify_results = [
         { index: 0, argv: ['npm', 'test'], exit_code: 0, timed_out: false, duration_ms: 20, output_excerpt: '全部通过' },
       ];
       usageBoard.structuredContent.tasks[0].runs[1].usage = {
@@ -999,6 +1010,10 @@ describe('Model Resolution, Exit Reason Classification & Bilingual Status Board 
       pollResult = usageBoard;
       await click({ 'data-action': 'refresh' });
       assert.match(rootEl.innerHTML, /80%/);
+      const reviewPanel = dom.getElementById('inspector-findings')!.innerHTML;
+      assert.match(reviewPanel, /Inspect &lt;untrusted-html&gt;/);
+      assert.match(reviewPanel, /Missing race case/);
+      assert.match(reviewPanel, /data-action="artifact" data-ref="rc_execution_example"/);
       assert.equal(dom.getElementById('global-metrics')!.innerHTML, globalMetrics);
       const promptCard = dom.getElementById('inspector-prompt')!;
       assert.match(promptCard.innerHTML, /<h2>Markdown objective<\/h2>/);

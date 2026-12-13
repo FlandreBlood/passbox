@@ -28,3 +28,45 @@ export function sumTokenUsage(values) {
     }
     return total;
 }
+// A CLI resume reports the thread's cumulative counters. Keep the last known
+// value per field, even across interruptions. A gap spans more than one run.
+export function measureRunUsage(runs, snapshotFor) {
+    const threads = new Map();
+    const measured = new Map();
+    for (const run of runs) {
+        const snapshot = readTokenUsage(snapshotFor(run));
+        const id = run.thread_id;
+        const thread = id ? threads.get(id) : undefined;
+        const counters = thread?.counters ?? {};
+        if (id)
+            threads.set(id, { counters, previous: snapshot });
+        if (!snapshot) {
+            measured.set(run, { usage_note: run.status === 'running' ? 'pending' : 'missing' });
+            continue;
+        }
+        const usage = {};
+        let note = id ? undefined : 'no_thread';
+        for (const field of fields) {
+            const current = snapshot[field];
+            const last = counters[field];
+            if (current === undefined) {
+                if (last !== undefined)
+                    note ??= 'gap';
+                continue;
+            }
+            if (thread && thread.previous?.[field] === undefined)
+                note ??= 'gap';
+            if (last !== undefined && current < last) {
+                // A counter restart begins a new segment. Do not subtract into negatives.
+                usage[field] = current;
+                note = 'counter_reset';
+            }
+            else {
+                usage[field] = current - (last ?? 0);
+            }
+            counters[field] = current;
+        }
+        measured.set(run, { usage, usage_snapshot: snapshot, usage_note: note });
+    }
+    return measured;
+}

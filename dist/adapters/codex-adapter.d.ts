@@ -1,5 +1,9 @@
 import type { ExecutionStatus, ExecutorFinalReport, ExitReasonInfo, ModelSource, NativeHarnessEventClaim, ReasoningEffort, ReportedStatus, RunActivityItem, TokenUsageSummary } from '../types.js';
+export declare function isCliNotice(message: unknown): boolean;
 export interface CodexAdapterRunInput {
+    compareReport?: boolean;
+    onPromptSent?: () => void;
+    intent?: import('../types.js').TaskIntent;
     executionWorkspace: string;
     prompt: string;
     resumeThreadId: string | null;
