@@ -1,0 +1,1547 @@
+{
+  "summary": {
+    "tree": "40ace37003f8e07dfb3a4b0832243b12537fc6fd",
+    "method": "Only completed MCP tool responses. Count each citation range, including repeats. Match numbered excerpts by path, pinned text and line number. Also allow exact unnumbered source lines. Separately search all raw tool text by literal substring without any line or path requirement. Nonempty lines only. Keys denote review round:raw_trace.jsonl line. A match is not proof of comprehension.",
+    "toolResponses": 13,
+    "unnumberedSourceAdditions": 0,
+    "references": 79,
+    "fullyReturned": 62,
+    "partiallyReturned": 15,
+    "notReturned": 2,
+    "zeroReturned": [
+      [
+        "F4",
+        "src/firewall/budgets.ts",
+        "14–20"
+      ],
+      [
+        "C3",
+        "src/session/run-finalizer.ts",
+        "566–567"
+      ]
+    ],
+    "comparisonWithoutCitedLines": [
+      "F4",
+      "F7",
+      "C3"
+    ]
+  },
+  "refs": [
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "ARCHITECTURE.md",
+      "range": "97",
+      "nonBlank": 1,
+      "seen": 1,
+      "comparison": 1,
+      "anywhere": 1,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "119–144",
+      "nonBlank": 26,
+      "seen": 7,
+      "comparison": 0,
+      "anywhere": 16,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21"
+      ],
+      "missing": [
+        122,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        135,
+        136,
+        137,
+        138,
+        139,
+        140,
+        141,
+        142,
+        143
+      ]
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/session/run-finalizer.ts",
+      "range": "355–379",
+      "nonBlank": 23,
+      "seen": 23,
+      "comparison": 9,
+      "anywhere": 23,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "1:23",
+        "2:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/session/run-finalizer.ts",
+      "range": "404–419",
+      "nonBlank": 16,
+      "seen": 16,
+      "comparison": 0,
+      "anywhere": 16,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "1:18",
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/evidence/verifier.ts",
+      "range": "145",
+      "nonBlank": 1,
+      "seen": 1,
+      "comparison": 1,
+      "anywhere": 1,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/evidence/verifier.ts",
+      "range": "222–233",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 0,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:14",
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F1",
+      "verdict": "partial",
+      "file": "src/evidence/git-snapshot.ts",
+      "range": "18–29",
+      "nonBlank": 12,
+      "seen": 12,
+      "comparison": 0,
+      "anywhere": 12,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/run-worker.ts",
+      "range": "163–185",
+      "nonBlank": 23,
+      "seen": 23,
+      "comparison": 23,
+      "anywhere": 23,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "2:14",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "314–319",
+      "nonBlank": 6,
+      "seen": 6,
+      "comparison": 0,
+      "anywhere": 6,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "352–353",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:23",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "381–392",
+      "nonBlank": 10,
+      "seen": 10,
+      "comparison": 5,
+      "anywhere": 10,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10",
+        "1:18",
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "434–438",
+      "nonBlank": 5,
+      "seen": 5,
+      "comparison": 0,
+      "anywhere": 5,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/recovery.ts",
+      "range": "33–58",
+      "nonBlank": 25,
+      "seen": 25,
+      "comparison": 25,
+      "anywhere": 25,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F2",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "251–282",
+      "nonBlank": 31,
+      "seen": 31,
+      "comparison": 31,
+      "anywhere": 31,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10",
+        "1:10",
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/interface/requests.ts",
+      "range": "25–46",
+      "nonBlank": 22,
+      "seen": 22,
+      "comparison": 22,
+      "anywhere": 22,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "365",
+      "nonBlank": 1,
+      "seen": 1,
+      "comparison": 0,
+      "anywhere": 1,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "388–418",
+      "nonBlank": 30,
+      "seen": 23,
+      "comparison": 1,
+      "anywhere": 26,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16",
+        "2:12",
+        "1:21",
+        "1:10"
+      ],
+      "missing": [
+        411,
+        412,
+        413,
+        414,
+        415,
+        416,
+        417
+      ]
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "481–498",
+      "nonBlank": 17,
+      "seen": 5,
+      "comparison": 0,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10"
+      ],
+      "missing": [
+        483,
+        484,
+        485,
+        486,
+        487,
+        488,
+        489,
+        490,
+        493,
+        494,
+        495,
+        498
+      ]
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "748–765",
+      "nonBlank": 18,
+      "seen": 18,
+      "comparison": 18,
+      "anywhere": 18,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "843–844",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 2,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F3",
+      "verdict": "partial",
+      "file": "src/session/session-manager.ts",
+      "range": "877–878",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 1,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F4",
+      "verdict": "supported",
+      "file": "src/interface/mcp-server.ts",
+      "range": "229–240",
+      "nonBlank": 12,
+      "seen": 12,
+      "comparison": 0,
+      "anywhere": 12,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F4",
+      "verdict": "supported",
+      "file": "src/interface/mcp-server.ts",
+      "range": "274–323",
+      "nonBlank": 46,
+      "seen": 46,
+      "comparison": 0,
+      "anywhere": 46,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F4",
+      "verdict": "supported",
+      "file": "src/adapters/codex-adapter.ts",
+      "range": "433–497",
+      "nonBlank": 62,
+      "seen": 51,
+      "comparison": 0,
+      "anywhere": 60,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "1:14"
+      ],
+      "missing": [
+        470,
+        472,
+        477,
+        479,
+        481,
+        484,
+        486,
+        489,
+        490,
+        493,
+        494
+      ]
+    },
+    {
+      "target": "F4",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "424–435",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 0,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F4",
+      "verdict": "supported",
+      "file": "src/firewall/budgets.ts",
+      "range": "14–20",
+      "nonBlank": 7,
+      "seen": 0,
+      "comparison": 0,
+      "anywhere": 0,
+      "moreFromUnnumbered": 0,
+      "toolResults": [],
+      "missing": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ]
+    },
+    {
+      "target": "F5",
+      "verdict": "supported",
+      "file": "src/evidence/git-snapshot.ts",
+      "range": "127–164",
+      "nonBlank": 36,
+      "seen": 36,
+      "comparison": 0,
+      "anywhere": 36,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F5",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "534–540",
+      "nonBlank": 7,
+      "seen": 1,
+      "comparison": 0,
+      "anywhere": 1,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:25"
+      ],
+      "missing": [
+        534,
+        535,
+        537,
+        538,
+        539,
+        540
+      ]
+    },
+    {
+      "target": "F5",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "754–818",
+      "nonBlank": 65,
+      "seen": 65,
+      "comparison": 65,
+      "anywhere": 65,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "2:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F5",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "646–706",
+      "nonBlank": 57,
+      "seen": 8,
+      "comparison": 1,
+      "anywhere": 18,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "2:12",
+        "1:25",
+        "1:18"
+      ],
+      "missing": [
+        650,
+        651,
+        652,
+        653,
+        654,
+        655,
+        656,
+        657,
+        658,
+        659,
+        660,
+        661,
+        663,
+        664,
+        665,
+        666,
+        667,
+        668,
+        669,
+        671,
+        672,
+        673,
+        674,
+        675,
+        676,
+        677,
+        678,
+        680,
+        681,
+        683,
+        684,
+        685,
+        686,
+        688,
+        689,
+        690,
+        692,
+        693,
+        694,
+        695,
+        696,
+        698,
+        699,
+        700,
+        701,
+        702,
+        703,
+        705,
+        706
+      ]
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "18–29",
+      "nonBlank": 12,
+      "seen": 12,
+      "comparison": 0,
+      "anywhere": 12,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "208–209",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "64–67",
+      "nonBlank": 4,
+      "seen": 4,
+      "comparison": 0,
+      "anywhere": 4,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "1:23"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "286–308",
+      "nonBlank": 21,
+      "seen": 21,
+      "comparison": 0,
+      "anywhere": 21,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16",
+        "1:21",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "373–402",
+      "nonBlank": 28,
+      "seen": 28,
+      "comparison": 1,
+      "anywhere": 28,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "1:16",
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "805–811",
+      "nonBlank": 7,
+      "seen": 4,
+      "comparison": 2,
+      "anywhere": 4,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "2:12"
+      ],
+      "missing": [
+        806,
+        808,
+        809
+      ]
+    },
+    {
+      "target": "F6",
+      "verdict": "supported",
+      "file": "src/evidence/git-snapshot.ts",
+      "range": "38–50",
+      "nonBlank": 13,
+      "seen": 13,
+      "comparison": 0,
+      "anywhere": 13,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "339–342",
+      "nonBlank": 4,
+      "seen": 1,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:25"
+      ],
+      "missing": [
+        340,
+        341,
+        342
+      ]
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "437–475",
+      "nonBlank": 38,
+      "seen": 15,
+      "comparison": 0,
+      "anywhere": 25,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "1:25",
+        "1:18"
+      ],
+      "missing": [
+        446,
+        447,
+        449,
+        450,
+        451,
+        453,
+        454,
+        455,
+        456,
+        458,
+        459,
+        460,
+        462,
+        463,
+        464,
+        465,
+        467,
+        468,
+        469,
+        471,
+        472,
+        473,
+        474
+      ]
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "601–613",
+      "nonBlank": 13,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 5,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:25",
+        "1:18"
+      ],
+      "missing": [
+        601,
+        602,
+        603,
+        604,
+        606,
+        607,
+        608,
+        609,
+        611,
+        612,
+        613
+      ]
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "641–642",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "794–824",
+      "nonBlank": 29,
+      "seen": 29,
+      "comparison": 0,
+      "anywhere": 29,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:14",
+        "1:21",
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F7",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "587–605",
+      "nonBlank": 19,
+      "seen": 19,
+      "comparison": 0,
+      "anywhere": 19,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "ui/main.ts",
+      "range": "25–27",
+      "nonBlank": 3,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21"
+      ],
+      "missing": [
+        25
+      ]
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "ui/main.ts",
+      "range": "68–95",
+      "nonBlank": 28,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 9,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21"
+      ],
+      "missing": [
+        69,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95
+      ]
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "218–223",
+      "nonBlank": 5,
+      "seen": 5,
+      "comparison": 0,
+      "anywhere": 5,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "src/session/board-snapshot.ts",
+      "range": "118–138",
+      "nonBlank": 21,
+      "seen": 21,
+      "comparison": 0,
+      "anywhere": 21,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:23",
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "src/session/board-snapshot.ts",
+      "range": "186–221",
+      "nonBlank": 36,
+      "seen": 36,
+      "comparison": 0,
+      "anywhere": 36,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:23",
+        "1:18"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F8",
+      "verdict": "supported",
+      "file": "src/session/board-snapshot.ts",
+      "range": "234–244",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 11,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:14",
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "10–15",
+      "nonBlank": 6,
+      "seen": 1,
+      "comparison": 0,
+      "anywhere": 1,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:14",
+        "1:23"
+      ],
+      "missing": [
+        10,
+        11,
+        12,
+        13,
+        14
+      ]
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "763–785",
+      "nonBlank": 23,
+      "seen": 23,
+      "comparison": 23,
+      "anywhere": 23,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "12–16",
+      "nonBlank": 5,
+      "seen": 5,
+      "comparison": 5,
+      "anywhere": 5,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:14",
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "646–706",
+      "nonBlank": 57,
+      "seen": 8,
+      "comparison": 1,
+      "anywhere": 18,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21",
+        "2:12",
+        "1:25",
+        "1:18"
+      ],
+      "missing": [
+        650,
+        651,
+        652,
+        653,
+        654,
+        655,
+        656,
+        657,
+        658,
+        659,
+        660,
+        661,
+        663,
+        664,
+        665,
+        666,
+        667,
+        668,
+        669,
+        671,
+        672,
+        673,
+        674,
+        675,
+        676,
+        677,
+        678,
+        680,
+        681,
+        683,
+        684,
+        685,
+        686,
+        688,
+        689,
+        690,
+        692,
+        693,
+        694,
+        695,
+        696,
+        698,
+        699,
+        700,
+        701,
+        702,
+        703,
+        705,
+        706
+      ]
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/firewall/budgets.ts",
+      "range": "1–3",
+      "nonBlank": 3,
+      "seen": 3,
+      "comparison": 3,
+      "anywhere": 3,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/evidence/verifier.ts",
+      "range": "5–8",
+      "nonBlank": 4,
+      "seen": 4,
+      "comparison": 4,
+      "anywhere": 4,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "F9",
+      "verdict": "supported",
+      "file": "src/adapters/codex-adapter.ts",
+      "range": "17–20",
+      "nonBlank": 4,
+      "seen": 4,
+      "comparison": 4,
+      "anywhere": 4,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/interface/mcp-server.ts",
+      "range": "55–65",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 0,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "595–605",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 11,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "657–659",
+      "nonBlank": 3,
+      "seen": 3,
+      "comparison": 3,
+      "anywhere": 3,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "949–974",
+      "nonBlank": 25,
+      "seen": 25,
+      "comparison": 25,
+      "anywhere": 25,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:14",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "1021–1043",
+      "nonBlank": 21,
+      "seen": 21,
+      "comparison": 21,
+      "anywhere": 21,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:14",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/session/run-worker.ts",
+      "range": "55–64",
+      "nonBlank": 10,
+      "seen": 10,
+      "comparison": 0,
+      "anywhere": 10,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C1",
+      "verdict": "supported",
+      "file": "src/adapters/process-tree.ts",
+      "range": "103–114",
+      "nonBlank": 12,
+      "seen": 12,
+      "comparison": 0,
+      "anywhere": 12,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:23"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/recovery.ts",
+      "range": "13–29",
+      "nonBlank": 16,
+      "seen": 16,
+      "comparison": 16,
+      "anywhere": 16,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10",
+        "1:10",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "217–243",
+      "nonBlank": 26,
+      "seen": 26,
+      "comparison": 0,
+      "anywhere": 26,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:16",
+        "1:10",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/session-manager.ts",
+      "range": "256–282",
+      "nonBlank": 27,
+      "seen": 27,
+      "comparison": 27,
+      "anywhere": 27,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "2:10",
+        "1:16"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "300–319",
+      "nonBlank": 19,
+      "seen": 19,
+      "comparison": 0,
+      "anywhere": 19,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "1:10",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "373–392",
+      "nonBlank": 17,
+      "seen": 17,
+      "comparison": 12,
+      "anywhere": 17,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:10",
+        "1:18",
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "587–605",
+      "nonBlank": 19,
+      "seen": 19,
+      "comparison": 0,
+      "anywhere": 19,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:18",
+        "1:10"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C2",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "641–642",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:21"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C3",
+      "verdict": "supported",
+      "file": "src/evidence/git-snapshot.ts",
+      "range": "93–164",
+      "nonBlank": 65,
+      "seen": 65,
+      "comparison": 0,
+      "anywhere": 65,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:12",
+        "1:14"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C3",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "352–353",
+      "nonBlank": 2,
+      "seen": 2,
+      "comparison": 0,
+      "anywhere": 2,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:23",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C3",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "432–461",
+      "nonBlank": 29,
+      "seen": 29,
+      "comparison": 0,
+      "anywhere": 29,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:10",
+        "1:18",
+        "1:23",
+        "1:25"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C3",
+      "verdict": "supported",
+      "file": "src/session/run-finalizer.ts",
+      "range": "566–567",
+      "nonBlank": 2,
+      "seen": 0,
+      "comparison": 0,
+      "anywhere": 0,
+      "moreFromUnnumbered": 0,
+      "toolResults": [],
+      "missing": [
+        566,
+        567
+      ]
+    },
+    {
+      "target": "C4",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "511–521",
+      "nonBlank": 11,
+      "seen": 11,
+      "comparison": 11,
+      "anywhere": 11,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:14",
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C4",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "919–942",
+      "nonBlank": 23,
+      "seen": 23,
+      "comparison": 23,
+      "anywhere": 23,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:14",
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C4",
+      "verdict": "supported",
+      "file": "src/firewall/evidence-firewall.ts",
+      "range": "1087–1095",
+      "nonBlank": 9,
+      "seen": 9,
+      "comparison": 1,
+      "anywhere": 9,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "1:14",
+        "1:23",
+        "1:21",
+        "2:12"
+      ],
+      "missing": []
+    },
+    {
+      "target": "C4",
+      "verdict": "supported",
+      "file": "src/observability/archive-store.ts",
+      "range": "594–603",
+      "nonBlank": 10,
+      "seen": 4,
+      "comparison": 1,
+      "anywhere": 5,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12",
+        "1:25",
+        "1:14"
+      ],
+      "missing": [
+        594,
+        599,
+        600,
+        601,
+        602,
+        603
+      ]
+    },
+    {
+      "target": "C4",
+      "verdict": "supported",
+      "file": "ui/review.ts",
+      "range": "179–197",
+      "nonBlank": 19,
+      "seen": 19,
+      "comparison": 19,
+      "anywhere": 19,
+      "moreFromUnnumbered": 0,
+      "toolResults": [
+        "2:12"
+      ],
+      "missing": []
+    }
+  ]
+}

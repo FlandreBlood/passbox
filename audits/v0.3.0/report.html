@@ -1,0 +1,1453 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Passbox 0.3.0 · 独立审查复盘</title><style>*{box-sizing:border-box}body{margin:0;color:#192b3b;background:#f4f6f9;font:15px/1.65 'Segoe UI','Microsoft YaHei',sans-serif}main{max-width:1080px;margin:auto;padding:32px 30px 64px}header,summary,nav,.bar{display:flex;align-items:center;gap:12px}header{justify-content:space-between;border-bottom:1px solid #d7dee6;padding-bottom:16px;font-size:13px;color:#536678}strong{color:#154ec0}header b{font-size:18px;color:#172d4e}h1{font-size:clamp(24px,3.7vw,37px);letter-spacing:-.03em;line-height:1.32;margin:24px 0 10px}h2{font-size:21px;margin:28px 0 8px}h3,h4,p{margin:0 0 7px}h3{font-size:16px}h4{font-size:13px;color:#3959a1}small,.sub{color:#586b7e;font-size:13px}.grid,.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.panel,article,.case{border:1px solid #d9e2ed;background:#fff;border-radius:12px}.panel{padding:17px 20px;margin:18px 0}article{padding:16px 18px}article p{font-size:14px;margin:0}code,.loc,pre{font-family:Consolas,monospace}code{overflow-wrap:anywhere;font-size:.93em}section>p{margin-bottom:12px}.bar{border-radius:6px;overflow:hidden;margin:14px 0;gap:3px;height:12px}.bar span{height:100%}.wait{background:repeating-linear-gradient(115deg,#c8d4e3,#c8d4e3 5px,#d7dfea 5px,#d7dfea 10px)}.first{background:#245ad0}.second{background:#008474}ol{padding-left:1.4em}li{margin-bottom:6px}nav{flex-wrap:wrap;margin:14px 0;gap:7px}button{cursor:pointer;font:inherit;color:#284570;border:1px solid #cdd9e9;background:#fff;padding:5px 13px;border-radius:7px}button:hover,button[aria-pressed=true]{color:white;background:#194cbd;border-color:#194cbd}.case{margin:7px 0;overflow:hidden}.case[open]{border-color:#a2b9df}summary{cursor:pointer;list-style:none;padding:14px 16px}summary::-webkit-details-marker{display:none}summary small{margin-left:auto}summary:after{content:'＋';color:#3567be}.case[open] summary:after{content:'－'}summary:hover{background:#f6f9ff}.flag{font-size:12px;display:inline-block;text-align:center;min-width:54px;border-radius:5px;padding:2px 6px}.f0{background:#ffebde;color:#933515}.f1{background:#eae6ff;color:#54349d}.f2{background:#e9eff5;color:#445469}.f3{background:#fff2c9;color:#805400}.inside{padding:0 18px 16px}.note{padding:12px;background:#eef4ff;color:#1a427c;border-radius:6px}.claim{margin-top:13px;overflow-wrap:anywhere;font-size:14px}.duo>div:only-child{grid-column:1/-1}.refs{display:flex;flex-wrap:wrap;gap:5px}.loc{font-size:12px;padding:4px 7px;overflow-wrap:anywhere;text-align:left}dialog{color:inherit;width:min(92vw,940px);border:0;border-radius:12px;padding:18px}dialog::backdrop{background:#13202eb5}pre{max-height:66vh;overflow:auto;background:#132539;color:#ecf1ff;padding:14px;font-size:13px;line-height:1.6;border-radius:6px}footer{margin-top:26px;border-top:1px solid #d7dee6;padding-top:15px;overflow-wrap:anywhere}button:focus-visible,summary:focus-visible{outline:3px solid #598dff;outline-offset:-3px}@media(max-width:670px){main{padding:16px}.grid,.duo{grid-template-columns:1fr}summary{display:grid;grid-template-columns:auto 1fr auto;gap:5px 9px;padding:12px}summary small{grid-row:2;grid-column:2/4;margin:0}summary:after{grid-column:3;grid-row:1}header{flex-wrap:wrap;gap:6px}nav button{padding:5px 9px;font-size:14px}.inside{padding:0 12px 12px}dialog header{overflow-wrap:anywhere}h1{margin-top:18px}}
+.green{color:#076754;background:#ddf4ee}.flag{min-width:100px}.red{color:#a23217;background:#ffede4;border-color:#efb7ab}.gold{color:#7e5009;background:#fff5d9;border-color:#ead297}.absent{background:#734129;color:white;display:inline-block;min-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere}dialog{max-height:90vh;overflow:auto}.claim small{display:block;margin-bottom:14px}.refs{margin-top:8px}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.steps strong{display:block;font-size:24px}.steps article{border-top:3px solid #225fc3}.steps article:last-child{border-top-color:#078076}.panel p:last-child{margin-bottom:0}.grid small{display:block;margin-top:7px}article p+p{margin-top:8px}a{color:#154bae}.bar{height:9px}.meta{font-size:13px;color:#455c71}.inside li{font-size:14px}summary b{overflow-wrap:anywhere}@media(max-width:670px){.steps{grid-template-columns:1fr;gap:6px}.steps strong{display:block;margin:2px 0;font-size:18px}.steps article{padding:12px}.flag{min-width:88px}.case summary{font-size:14px}.inside .claim{min-width:0}.panel{padding:13px}}</style>
+<main><header><b>Passbox <span class="sub">v0.3.0　/　独立审查复盘</span></b><span>2026.12.13 · 北京时间</span></header><h1>两阶段审查已执行，13 项均有回应</h1><p>真实任务没有阻塞。三轮代码树相同，执行差异均为 0。隔离实验复现了线程、归档和异常恢复问题，本页记录 v0.3.0 的已知问题，供人工复核。</p>
+<div class="steps"><article><small>01　分析 · 23:05:59 — 23:08:57</small><strong>9 条发现</strong><p>另有 4 条反证，0 条阻碍。主代理收集后再启动独立任务。</p></article><article><small>02　独立查证 · 23:09:06 — 23:11:19</small><strong>0 B 上游正文</strong><p>独立线程和工作树，9 次工具调用，先提交自己的 9 条发现。</p></article><article><small>03　逐项对照 · 23:11:27 — 23:13:19</small><strong>11 支持 · 2 部分支持</strong><p>同一审查线程收到完整 12,154 B。另列 3 项上游遗漏和 1 项补充。</p></article></div>
+<section class="panel"><h3>引文核对 · 两轮审查轨迹</h3><div class="bar"><span class="second" style="flex:62"></span><span style="flex:15;background:#da971f"></span><span style="flex:2;background:#c45334"></span></div><p><b>62 段完整　15 段部分　2 段未见</b>　共 79 个区间，重复引用按次计入。</p><p class="meta">按路径、行号及固定树源码逐行匹配，并补查无行号原文。F4 的 budgets.ts 14–20 行和 C3 的 run-finalizer.ts 566–567 行在审查者两轮可见工具结果里都未出现。对照轮未重新回显 F4、F7、C3 的引用行，独立轮已有部分依据。可见回显只能说明模型有机会读到所引源码。三轮均未配置验证命令。</p></section>
+<h2>逐条查看上游主张与审查判定</h2><p class="sub">F 表示发现，C 表示反证。展开条目后点击文件位置，可查看固定快照中的原文。代码框中的橙色底纹标出未匹配的行。</p>
+<nav aria-label="筛选"><button data-filter="all" aria-pressed="true">全部 13</button><button data-filter="partial" aria-pressed="false">部分支持 2</button><button data-filter="gap" aria-pressed="false">有整段未回显 2</button><button data-filter="reuse" aria-pressed="false">对照轮未再回显 3</button></nav><details class="case" data-partial="1" data-gap="0" data-reuse="0"><summary><span class="flag f0">F1 · 部分支持</span><b>验证命令与只读约定</b><small>6/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P0｜把宿主验证定义为显式权限边界。调用方提交的 argv 由 worker 以宿主权限和继承环境执行，Codex 的沙箱设置不覆盖这条路径。建议在部署层对验证单独启用授权和最小环境白名单，同时保留 argv 接口。代价是依赖宿主凭据或自定义环境的现有检查需要声明这些依赖。</p><small>ARCHITECTURE.md:97；src/session/session-manager.ts:119–144；src/session/run-finalizer.ts:355–392、404–421；src/evidence/verifier.ts:145、222–232；src/evidence/git-snapshot.ts:18–25</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>宿主验证权限边界成立。子进程继承剔除部分 Git 环境变量后的宿主环境，验证还受禁用开关、取消状态和证据完整性条件控制。P0 定级缺少调用方信任边界和部署暴露面的证据。</p><small>ARCHITECTURE.md:97；src/session/session-manager.ts:119–144；src/session/run-finalizer.ts:355–379、404–419；src/evidence/verifier.ts:145、222–233；src/evidence/git-snapshot.ts:18–29</small></div></div><p class="note">隔离实验确认显式配置的验证命令可以写文件，且写入被单独记录。三轮真实任务都未配置验证命令。未给出不受信任调用方与部署暴露面的证据，无法单凭这条路径定为 P0。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="1">ARCHITECTURE.md:97 · 1/1</button><button class="loc gold" data-n="2">src/session/session-manager.ts:119–144 · 7/26</button><button class="loc " data-n="3">src/session/run-finalizer.ts:355–379 · 23/23</button><button class="loc " data-n="4">src/session/run-finalizer.ts:404–419 · 16/16</button><button class="loc " data-n="5">src/evidence/verifier.ts:145 · 1/1</button><button class="loc " data-n="6">src/evidence/verifier.ts:222–233 · 11/11</button><button class="loc " data-n="7">src/evidence/git-snapshot.ts:18–29 · 12/12</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">F2 · 支持</span><b>崩溃后丢失退出结果</b><small>7/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P1｜把轮次结果持久化移到退出回调与验证之间的第一阶段。当前 worker 先清除目标登记，再进入尾处理，首个检查点位于执行后快照之后。此间中断会丢失已知退出结果，并让恢复时的重采快照扩大归因区间。建议先提交执行结果，再分别提交快照和验证结果，保留恢复时的证据完整性标记。代价是增加一次状态写入和检查点版本兼容工作。</p><small>src/session/run-worker.ts:163–189；src/session/run-finalizer.ts:314–353、381–392、432–438；src/session/recovery.ts:33–58；src/session/session-manager.ts:250–282</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>清除目标登记后，退出码和退出原因仍需进入尾处理才能持久化。配置验证时首个检查点位于执行快照之后，未验证路径也在后续阶段才保存。检查点前中断时，恢复以空退出码和推断状态处理，并可能重采执行快照。</p><small>src/session/run-worker.ts:163–185；src/session/run-finalizer.ts:314–319、352–353、381–392、434–438；src/session/recovery.ts:33–58；src/session/session-manager.ts:251–282</small></div></div><p class="note">隔离实验复现。进程已经成功退出，清空 PID 后中断 worker，恢复记录变为 failed，退出码丢失。外部文件被计入执行差异。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="8">src/session/run-worker.ts:163–185 · 23/23</button><button class="loc " data-n="9">src/session/run-finalizer.ts:314–319 · 6/6</button><button class="loc " data-n="10">src/session/run-finalizer.ts:352–353 · 2/2</button><button class="loc " data-n="11">src/session/run-finalizer.ts:381–392 · 10/10</button><button class="loc " data-n="12">src/session/run-finalizer.ts:434–438 · 5/5</button><button class="loc " data-n="13">src/session/recovery.ts:33–58 · 25/25</button><button class="loc " data-n="14">src/session/session-manager.ts:251–282 · 31/31</button></div></div></details>
+<details class="case" data-partial="1" data-gap="0" data-reuse="0"><summary><span class="flag f0">F3 · 部分支持</span><b>请求回执中断后的定位</b><small>5/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P1｜请求收据应记录已分配的 task_id 和 run_id。当前收据先写指纹，最后写结果，中间中断会留下只能借助看板排查的未确认请求。建议在持久化预留时附带稳定定位，并让同 ID 重放从任务状态恢复已提交的结果。代价是增加阶段状态和旧收据兼容分支。</p><small>src/interface/requests.ts:23–47；src/session/session-manager.ts:388–418、481–498、877–878、920–927</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>预留收据确实缺少定位信息，导致同 ID 无法返回已提交结果。看板是错误消息给出的排查入口，源码并未证明它是唯一入口。排队 steer 在预留时尚无新轮次 ID，应记录稳定的排队操作定位。</p><small>src/interface/requests.ts:25–46；src/session/session-manager.ts:365、388–418、481–498、748–765、843–844、877–878</small></div></div><p class="note">故障注入确认，同 ID 不能自动找回已经启动的任务，也没有再次执行。看板以外还有任务归档。本次两次委托和一次引导均未传 request_id，未覆盖重放场景。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="15">src/interface/requests.ts:25–46 · 22/22</button><button class="loc " data-n="16">src/session/session-manager.ts:365 · 1/1</button><button class="loc gold" data-n="17">src/session/session-manager.ts:388–418 · 23/30</button><button class="loc gold" data-n="18">src/session/session-manager.ts:481–498 · 5/17</button><button class="loc " data-n="19">src/session/session-manager.ts:748–765 · 18/18</button><button class="loc " data-n="20">src/session/session-manager.ts:843–844 · 2/2</button><button class="loc " data-n="21">src/session/session-manager.ts:877–878 · 2/2</button></div></div></details>
+<details class="case" data-partial="0" data-gap="1" data-reuse="1"><summary><span class="flag green">F4 · 支持</span><b>入站数据与归档峰值</b><small>有未回显区间　3/5 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P1｜为 MCP 入站和 Codex 输出设置独立上限。MCP 会累积未完成的行或帧，适配器会累积无换行输出，归档发布还会整读并再次脱敏 trace。响应预算在这些操作之后。建议限制帧、行和单轮归档字节数，采用流式写入并记录截断或写入失败。代价是极长事件可能只保留摘要。</p><small>src/interface/mcp-server.ts:274–323；src/adapters/codex-adapter.ts:433–497；src/observability/archive-store.ts:424–433；src/firewall/budgets.ts:14–20</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>入站缓冲、Codex 无换行输出以及 trace 全量归档均位于回复预算之外。归档前的脱敏和同步写入也支撑独立限制各阶段工作量的建议。</p><small>src/interface/mcp-server.ts:229–240、274–323；src/adapters/codex-adapter.ts:433–497；src/observability/archive-store.ts:424–435；src/firewall/budgets.ts:14–20</small></div></div><p class="note">两轮回显都未出现 budgets.ts 第 14–20 行。按原树补看，这是响应预算定义。另有缓冲和写入逻辑支持风险判断，本次无内存耗尽证据。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="22">src/interface/mcp-server.ts:229–240 · 12/12</button><button class="loc " data-n="23">src/interface/mcp-server.ts:274–323 · 46/46</button><button class="loc gold" data-n="24">src/adapters/codex-adapter.ts:433–497 · 51/62</button><button class="loc " data-n="25">src/observability/archive-store.ts:424–435 · 11/11</button><button class="loc red" data-n="26">src/firewall/budgets.ts:14–20 · 0/7</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">F5 · 支持</span><b>历史 Git 树的保留期</b><small>2/4 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P1｜给需要长期重算的 Git 树定义保留期限。当前快照记录 write-tree 生成的 OID，跨修订收集再用历史树计算区间差异。未被 Git 引用保留的对象被回收后，历史归档仍可能可读，但新算区间会受影响。建议用受管理的引用保留必要对象，或持久化足以重算的证据。前者增加仓库引用和清理成本，后者增加归档体积。</p><small>src/evidence/git-snapshot.ts:125–160；src/session/run-finalizer.ts:534–540；src/firewall/evidence-firewall.ts:755–785；src/observability/archive-store.ts:646–706</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>历史树回收会影响精确区间重算，与独立审查一致。相邻差异已有归档，跨修订重算失败也有逐轮聚合回退，因此影响取决于调用所需的证据精度。</p><small>src/evidence/git-snapshot.ts:127–164；src/session/run-finalizer.ts:534–540；src/firewall/evidence-firewall.ts:754–818；src/observability/archive-store.ts:646–706</small></div></div><p class="note">临时仓库中两棵未提交树均被 Git 列为不可达，未触发清理。逐轮聚合可部分回退，已有报告仍可阅读。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="27">src/evidence/git-snapshot.ts:127–164 · 36/36</button><button class="loc gold" data-n="28">src/session/run-finalizer.ts:534–540 · 1/7</button><button class="loc " data-n="29">src/firewall/evidence-firewall.ts:754–818 · 65/65</button><button class="loc gold" data-n="30">src/observability/archive-store.ts:646–706 · 8/57</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">F6 · 支持</span><b>工作区写入互斥的范围</b><small>6/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P1｜明确写入互斥的协调域，并缩短全局锁持有时间。当前检查扫描同一数据目录中的活跃任务，按规范化后的执行路径做精确比较，并在全局锁内执行同步 Git 快照。独立数据根或有重叠但路径不同的写入范围无共同登记，慢快照也会推迟无关工作区的准入。建议按规范化工作区建立租约并明确跨实例和路径重叠规则。代价是需要处理迁移和锁顺序。</p><small>src/observability/archive-store.ts:18–29、204–216；src/session/run-finalizer.ts:64–67；src/session/session-manager.ts:286–309、373–402、805–811；src/evidence/git-snapshot.ts:38–50</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>工作区互斥限于共享数据根中的规范化路径精确匹配。同步 Git 快照在全局锁内执行，慢操作会延迟同数据根下其他工作区的相关准入。路径重叠风险取决于实际写入范围。</p><small>src/observability/archive-store.ts:18–29、208–209；src/session/run-finalizer.ts:64–67；src/session/session-manager.ts:286–308、373–402、805–811；src/evidence/git-snapshot.ts:38–50</small></div></div><p class="note">相同数据根阻止同一路径并行写入。不同数据根能够同时接纳同一目录，本次两个任务按预期使用不同工作区。共享数据根是现有架构声明的前提。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="31">src/observability/archive-store.ts:18–29 · 12/12</button><button class="loc " data-n="32">src/observability/archive-store.ts:208–209 · 2/2</button><button class="loc " data-n="33">src/session/run-finalizer.ts:64–67 · 4/4</button><button class="loc " data-n="34">src/session/session-manager.ts:286–308 · 21/21</button><button class="loc " data-n="35">src/session/session-manager.ts:373–402 · 28/28</button><button class="loc gold" data-n="36">src/session/session-manager.ts:805–811 · 4/7</button><button class="loc " data-n="37">src/evidence/git-snapshot.ts:38–50 · 13/13</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="1"><summary><span class="flag green">F7 · 支持</span><b>发布前召回报告</b><small>3/6 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P2｜给修订元数据和召回注册使用同一可见性判据。归档先逐个写产物和召回条目，再写 meta.json，召回入口可直接按注册表读取。中断可能留下修订尚未发布但召回条目已存在的中间态。建议修订级召回检查提交标记，恢复时清理孤立条目。代价是多一次元数据读取并需要兼容旧归档和诊断条目。</p><small>src/observability/archive-store.ts:339–342、601–613、641–642、794–824；src/session/run-finalizer.ts:587–605</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>修订提交前已写入可预测的 Recall 注册记录，分页入口直接使用注册记录。发布中断可留下已可读取但所属修订尚未提交的工件。</p><small>src/observability/archive-store.ts:339–342、437–475、601–613、641–642、794–824；src/session/run-finalizer.ts:587–605</small></div></div><p class="note">隔离实验在写入注册表后中断，修订元数据仍不存在，工具已能返回报告。对照阶段未见重新取得引用行，本次独立轮有部分回显。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc gold" data-n="38">src/observability/archive-store.ts:339–342 · 1/4</button><button class="loc gold" data-n="39">src/observability/archive-store.ts:437–475 · 15/38</button><button class="loc gold" data-n="40">src/observability/archive-store.ts:601–613 · 2/13</button><button class="loc " data-n="41">src/observability/archive-store.ts:641–642 · 2/2</button><button class="loc " data-n="42">src/observability/archive-store.ts:794–824 · 29/29</button><button class="loc " data-n="43">src/session/run-finalizer.ts:587–605 · 19/19</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">F8 · 支持</span><b>面板查询与恢复调度</b><small>4/6 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P2｜把看板读取与恢复调度拆开。当前 UI 在运行时约每秒轮询，服务端先遍历任务并对活跃任务做协调，再排序和分页。任务积累或恢复触发时，单页延迟仍受全量任务影响。建议用轻量索引支持列表分页，把恢复集中到单独调度路径并给详情请求设置工作量上限。代价是索引一致性维护和短暂状态延迟。</p><small>ui/main.ts:25–27、68–95；src/session/session-manager.ts:164–168、218–223；src/session/board-snapshot.ts:118–134、162、244</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>面板按运行状态安排约一秒轮询，服务端先遍历并协调活跃任务，再筛选和分页。页面条数上限无法约束前置扫描和恢复工作量。</p><small>ui/main.ts:25–27、68–95；src/session/session-manager.ts:218–223；src/session/board-snapshot.ts:118–138、186–221、234–244</small></div></div><p class="note">读取任务列表会协调活跃任务，分页在后。存在吞掉单任务读取异常的分支。真实任务没有发生列表丢失，尾延迟未压测。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc gold" data-n="44">ui/main.ts:25–27 · 2/3</button><button class="loc gold" data-n="45">ui/main.ts:68–95 · 2/28</button><button class="loc " data-n="46">src/session/session-manager.ts:218–223 · 5/5</button><button class="loc " data-n="47">src/session/board-snapshot.ts:118–138 · 21/21</button><button class="loc " data-n="48">src/session/board-snapshot.ts:186–221 · 36/36</button><button class="loc " data-n="49">src/session/board-snapshot.ts:234–244 · 11/11</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">F9 · 支持</span><b>跨模块依赖</b><small>5/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>P2｜将区间证据生成移出响应格式化，并下沉共享工具。当前 M4 在 collect 路径计算 Git 差异并写召回，M6 又依赖 M4 的活动裁剪和 M5 的补丁解析，M5 通过 M3 获取进程终止能力。建议由会话应用层编排区间证据，用窄接口接入进程及归档操作，M4 专注投影、信任标注和预算。可先保留工具协议与召回 ID，代价是内部调用迁移和历史兼容验证。</p><small>src/firewall/evidence-firewall.ts:10–15、755–785；src/observability/archive-store.ts:12–16；src/firewall/budgets.ts:1–3；src/evidence/verifier.ts:5–8；src/adapters/codex-adapter.ts:17–20</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>M4 格式化路径确实执行 Git 区间计算并调用写归档的方法。M6、M5、M3 的反向依赖也存在。将编排与响应投影分开可缩小跨层副作用。</p><small>src/firewall/evidence-firewall.ts:10–15、763–785；src/observability/archive-store.ts:12–16、646–706；src/firewall/budgets.ts:1–3；src/evidence/verifier.ts:5–8；src/adapters/codex-adapter.ts:17–20</small></div></div><p class="note">可观察到证据格式化路径计算区间差异并写入归档。属于维护性建议，现有架构没有要求模块依赖必须形成单向链。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc gold" data-n="50">src/firewall/evidence-firewall.ts:10–15 · 1/6</button><button class="loc " data-n="51">src/firewall/evidence-firewall.ts:763–785 · 23/23</button><button class="loc " data-n="52">src/observability/archive-store.ts:12–16 · 5/5</button><button class="loc gold" data-n="53">src/observability/archive-store.ts:646–706 · 8/57</button><button class="loc " data-n="54">src/firewall/budgets.ts:1–3 · 3/3</button><button class="loc " data-n="55">src/evidence/verifier.ts:5–8 · 4/4</button><button class="loc " data-n="56">src/adapters/codex-adapter.ts:17–20 · 4/4</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">C1 · 支持</span><b>传输取消与显式取消</b><small>7/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>MCP 请求取消和显式取消执行具有独立语义。前者结束收集等待，后者针对指定轮次请求停止，并在宽限期后尝试终止记录的进程。</p><small>src/interface/mcp-server.ts:55–65；src/session/session-manager.ts:604–659、949–980、1021–1043；src/session/run-worker.ts:55–64</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>传输取消结束 collect 等待。显式取消可通过预期轮次约束操作，清理队列并写取消标志。目标退出等待分支可在宽限期内尝试终止，超时后的终止也受进程身份校验约束。</p><small>src/interface/mcp-server.ts:55–65；src/session/session-manager.ts:595–605、657–659、949–974、1021–1043；src/session/run-worker.ts:55–64；src/adapters/process-tree.ts:103–114</small></div></div><p class="note">现有代码区分结束等待和终止任务。真实任务没有发起取消。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="57">src/interface/mcp-server.ts:55–65 · 11/11</button><button class="loc " data-n="58">src/session/session-manager.ts:595–605 · 11/11</button><button class="loc " data-n="59">src/session/session-manager.ts:657–659 · 3/3</button><button class="loc " data-n="60">src/session/session-manager.ts:949–974 · 25/25</button><button class="loc " data-n="61">src/session/session-manager.ts:1021–1043 · 21/21</button><button class="loc " data-n="62">src/session/run-worker.ts:55–64 · 10/10</button><button class="loc " data-n="63">src/adapters/process-tree.ts:103–114 · 12/12</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">C2 · 支持</span><b>已有的恢复保护</b><small>7/7 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>现有恢复机制已覆盖部分发布故障。回收方在轮次租约内重读状态，发现目标进程仍存活时继续保留写入占用，并可采用已经提交的修订元数据。恢复路径跳过验证命令。</p><small>src/session/session-manager.ts:218–282；src/session/run-finalizer.ts:300–321、381–392、587–605；src/observability/archive-store.ts:641–642</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>恢复在轮次租约内重读状态，已登记的目标仍存活时保留占用，并复用已提交修订。恢复会跳过验证命令，已有检查点可提供此前的验证结果。</p><small>src/session/recovery.ts:13–29；src/session/session-manager.ts:217–243、256–282；src/session/run-finalizer.ts:300–319、373–392、587–605；src/observability/archive-store.ts:641–642</small></div></div><p class="note">登记过且仍存活的目标会保留工作区占用，已提交的修订可以复用。上述保护不覆盖所有检查点前中断。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="64">src/session/recovery.ts:13–29 · 16/16</button><button class="loc " data-n="65">src/session/session-manager.ts:217–243 · 26/26</button><button class="loc " data-n="66">src/session/session-manager.ts:256–282 · 27/27</button><button class="loc " data-n="67">src/session/run-finalizer.ts:300–319 · 19/19</button><button class="loc " data-n="68">src/session/run-finalizer.ts:373–392 · 17/17</button><button class="loc " data-n="69">src/session/run-finalizer.ts:587–605 · 19/19</button><button class="loc " data-n="70">src/observability/archive-store.ts:641–642 · 2/2</button></div></div></details>
+<details class="case" data-partial="0" data-gap="1" data-reuse="1"><summary><span class="flag green">C3 · 支持</span><b>临时索引与差异归因</b><small>有未回显区间　3/4 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>Git 快照使用临时索引，保护用户的暂存状态。执行后和验证后分别采集树，验证副作用与轮前外部变化有各自的证据字段。</p><small>src/evidence/git-snapshot.ts:93–160；src/session/run-finalizer.ts:432–461、566–567</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>快照使用临时索引。尾处理分别计算执行、轮前漂移和验证副作用，但仍无法区分快照区间内的外部写入。</p><small>src/evidence/git-snapshot.ts:93–164；src/session/run-finalizer.ts:352–353、432–461、566–567</small></div></div><p class="note">原树第 566–567 行确有漂移与验证副作用字段，这两行没有出现在两轮审查工具回显中。快照只能表示区间净变化。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="71">src/evidence/git-snapshot.ts:93–164 · 65/65</button><button class="loc " data-n="72">src/session/run-finalizer.ts:352–353 · 2/2</button><button class="loc " data-n="73">src/session/run-finalizer.ts:432–461 · 29/29</button><button class="loc red" data-n="74">src/session/run-finalizer.ts:566–567 · 0/2</button></div></div></details>
+<details class="case" data-partial="0" data-gap="0" data-reuse="0"><summary><span class="flag green">C4 · 支持</span><b>报告与证据信任标签</b><small>4/5 段完整回显</small></summary><div class="inside"><div class="duo"><div class="claim"><h4>上游报告</h4><p>模型自述明确标为未验证，补丁和召回内容明确标为不可信归档数据。看板的归档补丁预览在生成高亮标记前转义每行。</p><small>src/firewall/evidence-firewall.ts:509–543、919–942、1087–1098；src/observability/archive-store.ts:594–603；ui/review.ts:179–197</small></div><div class="claim"><h4>审查者的逐项判定</h4><p>模型报告带有未验证标记，补丁与 Recall 内容带有不可信工件标签。所引面板归档预览在构造高亮 HTML 时对每行调用转义函数。</p><small>src/firewall/evidence-firewall.ts:511–521、919–942、1087–1095；src/observability/archive-store.ts:594–603；ui/review.ts:179–197</small></div></div><p class="note">模型报告保留未验证标记，归档内容按不可信数据处理。字段标签不能证明引用内容正确。</p><h4>按审查时的代码查看引文 · 已回显行 / 非空行</h4><div class="refs"><button class="loc " data-n="75">src/firewall/evidence-firewall.ts:511–521 · 11/11</button><button class="loc " data-n="76">src/firewall/evidence-firewall.ts:919–942 · 23/23</button><button class="loc " data-n="77">src/firewall/evidence-firewall.ts:1087–1095 · 9/9</button><button class="loc gold" data-n="78">src/observability/archive-store.ts:594–603 · 4/10</button><button class="loc " data-n="79">ui/review.ts:179–197 · 19/19</button></div></div></details>
+
+<h2>独立报告的 9 项发现去了哪里</h2><p class="sub">按语义逐项对应，系统目前没有为每项独立发现记录处置关系。对照轮的 13 项统计只针对上游。</p><details class="case"><summary><span class="flag green">9 / 9 可对应</span><b>查看独立发现与对照结果的关系</b></summary><div class="inside"><ol><li><b>独立 1　→　上游 F1 部分支持，复核补充 4</b><br>高｜`review` 和 `investigate` 的只读要求依赖提示词与宿主 Codex 权限，Passbox 仍可执行合约中的验证命令。应明确只读意图的可执行契约，并在准入时约束验证命令。</li><li><b>独立 2　→　复核新增 1 · 子进程启动时的登记窗口</b><br>高｜子进程创建与登记之间存在崩溃窗口。若 worker 在登记前退出，恢复可能漏掉仍在写工作区的 Codex 或验证进程。应把工作区写入权与可追踪的进程容器或启动握手绑定。</li><li><b>独立 3　→　上游 F6 · 共享数据根</b><br>高｜工作区单写者保护以数据目录为作用域。使用不同数据目录的 Passbox 实例可以各自取得同一工作区的写入预约。应统一工作区锁的命名空间，或将当前保证明确限定在共享数据目录内。</li><li><b>独立 4　→　上游 F5 · 历史树</b><br>高｜快照树的长期可用性依赖 Git 对未引用对象的保留。对象清理后，历史 OID 仍可留在归档中，但可能无法用于后续比较或复现。应为需保留的树建立有生命周期的 Git 引用。</li><li><b>独立 5　→　复核新增 2 · 区间内的外部编辑</b><br>高｜执行差异是两个快照之间的净变化。运行期间的外部编辑，以及启动前快照到子进程实际启动之间发生的编辑，都可能计入 Codex 差异。应明确标注这一归因限制，并在需要精确归因时使用受控工作树。</li><li><b>独立 6　→　上游 F7 · 发布可见性</b><br>中｜可预测的 Recall ID 在修订提交前即可解析。发布中断可能留下可读取的部分证据，削弱修订的原子可见性。应让常规修订的 Recall 读取校验提交标记。</li><li><b>独立 7　→　复核新增 3 · 面板与模型预算</b><br>中｜面板结构化数据可使完整 MCP 回复超过 32 KiB。应把模型文本预算、面板预算和最终传输上限明确成可验证的契约。</li><li><b>独立 8　→　上游 F4 · 输入和归档</b><br>中｜回复预算没有约束入口缓冲、原生事件行或归档峰值。超长输入或长时间运行可分别推高 MCP 进程和 worker 的内存、磁盘及同步 I/O 开销。应在入口、流解析和归档各层设置独立上限。</li><li><b>独立 9　→　上游 F8 · 轮询与协调</b><br>中｜面板轮询会扫描并协调运行中的任务，协调过程可提交修订并启动已排队的 steer。故障恢复的成本和副作用由查询承担，归档读取异常还可能使任务从面板静默消失。应将恢复推进与状态投影解耦，并显示读取失败。</li></ol></div></details>
+
+<h2>隔离复现与改进建议</h2><p>原项目 93 项测试通过，独立安装包严格校验通过。外部复现脚本的正常对照组通过，以下 6 项保护性断言未通过。最后两项为人审体验建议。这些异常没有在真实三轮中发生。</p><div class="grid"><article><h3>01　线程发生变化</h3><p>模拟 CLI 对续接请求只返回一次 thread.started，给出不同的 ID。仍显示执行成功、对照 1/1。</p><p><strong>建议</strong>　把请求线程、真实返回线程及独立轮线程三者核对。缺证或不一致时单独提示。</p><small>run-worker.ts 123–128 · input-bindings.ts 94–103</small></article><article><h3>02　修订发布前可读</h3><p>注册报告后、提交 meta.json 前中断，使用同一修订的召回 ID 已能读取报告。</p><p><strong>建议</strong>　修订类召回先检查元数据提交和 ID 归属。诊断记录保留独立入口。</p><small>archive-store.ts 604–642、794–811</small></article><article><h3>03　中断后误计文件</h3><p>模拟 CLI 返回成功 0，检查点前中断。确认进程退出后新写的 external.txt 被记入执行差异，未标不完整。</p><p><strong>建议</strong>　分开持久化执行结果和快照。恢复补采时标明归因区间不完整。</p><small>run-worker.ts 163–185 · run-finalizer.ts 352–392</small></article><article><h3>04　Windows 空锁阻塞</h3><p>模拟删除所有者标记后遗留空 writer.lock。正常对照组可取得锁，之后 3 次恢复均未进入回调。</p><p><strong>建议</strong>　对空目录仅尝试非递归移除，遇并发占用则保留，向面板暴露恢复停滞。</p><small>fs-atomic.ts 74–117 · recovery.ts 13–22</small></article><article><h3>05　独立发现淡出</h3><p>独立轮发现 B，复核只回应上游 A。尽管 B 未处置，任务仍从需关注筛选消失。原修订可查。</p><p><strong>建议</strong>　独立轮新增发现保留单独的处置状态和原始修订入口。</p><small>board-snapshot.ts 87–99、216–218</small></article><article><h3>06　错误编号影响整份报告</h3><p>F1 与 F99 并存时保留一条、异常一条。将 F99 换为 S1，整份报告变为 invalid，统计显示已回应 0、异常 0。</p><p><strong>建议</strong>　明确区分整份报告无效与逐条无效，隔离错误项，保留可解析的原始内容。</p><small>codex-schema.ts 130–137 · handoffs.ts 5–28</small></article></div>
+<section class="panel"><h3>如何复查</h3><p>在已构建的仓库根目录，以 Node 24 执行 <code>node --test audits/v0.3.0/review-checks.mjs</code>。脚本使用临时仓库和模拟 CLI，最后一个用例仅在临时副本注入中断。<a href="review-checks.mjs">查看复现脚本</a>　<a href="trace-coverage.cjs">查看引文匹配脚本</a></p><p class="meta">主代理 Gemini 4 Neon，分析与审查均使用 gpt-6.2-sol / low。独立性来自不同线程、工作区和延后交付报告，未引入不同模型交叉审查。收集回执 23、32、41 均无报告裁剪。补读回执 47、48 与原报告逐字节一致，分别为 12,435 B 和 10,233 B。主代理执行了 12 次源码抽查，没有记录可确认人工已核验全部内容。</p></section>
+<footer class="sub">离线复盘 · 含该版本的源码摘录及未验证的模型主张<br>分析 A r1　审查 B r1 / r2<br>快照 40ace37003f8e07dfb3a4b0832243b12537fc6fd<br>上游报告指纹 1fc0bb1161166f2e10f2ca3ae8f2b76af4f249b039e6b71efb2826180ff40225</footer></main>
+<dialog><header><b>固定代码快照 · 40ace37003</b><button id="close">关闭</button></header><div id="body"></div></dialog><template id="s1"><p class="sub">ARCHITECTURE.md:97 · 两轮可见 1/1 行 · 其中对照轮 1 行</p><pre><span class="">  97  Passbox 在 Codex 执行结束后采集快照。如果任务配置了 `verify_commands`，Passbox 会在 MCP 宿主环境中按结构化 `argv` 执行这些命令，再采集验证后的快照。修订记录从任务起点到当前的累计变化、相邻修订的差异，并单独记录轮次开始前的外部变化和验证阶段产生的文件变化。</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12</small></template>
+<template id="s2"><p class="sub">src/session/session-manager.ts:119–144 · 两轮可见 7/26 行 · 其中对照轮 0 行</p><pre><span class=""> 119    if (raw.verify_commands !== undefined) {</span>
+<span class=""> 120      if (!Array.isArray(raw.verify_commands)) {</span>
+<span class=""> 121        throw new Error('`contract.verify_commands` must be an array of `{ argv, timeout_seconds? }`.');</span>
+<span class="absent"> 122      }</span>
+<span class=""> 123      for (let i = 0; i &lt; raw.verify_commands.length; i++) {</span>
+<span class=""> 124        const cmd = raw.verify_commands[i];</span>
+<span class="absent"> 125        if (</span>
+<span class="absent"> 126          !cmd ||</span>
+<span class="absent"> 127          typeof cmd !== 'object' ||</span>
+<span class="absent"> 128          !Array.isArray(cmd.argv) ||</span>
+<span class="absent"> 129          cmd.argv.length === 0 ||</span>
+<span class="absent"> 130          cmd.argv.some((arg) =&gt; typeof arg !== 'string') ||</span>
+<span class="absent"> 131          !cmd.argv[0]?.trim()</span>
+<span class="absent"> 132        ) {</span>
+<span class="absent"> 133          throw new Error(</span>
+<span class=""> 134            `contract.verify_commands[${i}].argv must be a non-empty string[] array.`</span>
+<span class="absent"> 135          );</span>
+<span class="absent"> 136        }</span>
+<span class="absent"> 137      }</span>
+<span class="absent"> 138    }</span>
+<span class="absent"> 139    return {</span>
+<span class="absent"> 140      workspace_mode: mode,</span>
+<span class="absent"> 141      ...(raw.expected_files ? { expected_files: raw.expected_files } : {}),</span>
+<span class="absent"> 142      ...(raw.invariants ? { invariants: raw.invariants } : {}),</span>
+<span class="absent"> 143      ...(raw.acceptance ? { acceptance: raw.acceptance } : {}),</span>
+<span class=""> 144      ...(raw.verify_commands ? { verify_commands: raw.verify_commands } : {}),</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21</small></template>
+<template id="s3"><p class="sub">src/session/run-finalizer.ts:355–379 · 两轮可见 23/23 行 · 其中对照轮 9 行</p><pre><span class=""> 355    // 2. Run independent verify_commands if configured, enabled, and not canceled</span>
+<span class=""> 356    const hasVerifyCommands = Boolean(taskSnapshot.contract.verify_commands?.length);</span>
+<span class=""> 357    const verifyDisabled =</span>
+<span class=""> 358      process.env.PASSBOX_DISABLE_VERIFY_COMMANDS === '1' ||</span>
+<span class=""> 359      process.env.PASSBOX_DISABLE_VERIFY_COMMANDS?.toLowerCase() === 'true';</span>
+<span class=""> 360  </span>
+<span class=""> 361    if (</span>
+<span class=""> 362      verifyDisabled &amp;&amp;</span>
+<span class=""> 363      hasVerifyCommands &amp;&amp;</span>
+<span class=""> 364      !params.skipVerification &amp;&amp;</span>
+<span class=""> 365      effectiveExecutionStatus !== 'canceled'</span>
+<span class=""> 366    ) {</span>
+<span class=""> 367      effectiveNativeEvents.push({</span>
+<span class=""> 368        source: 'native_harness_event',</span>
+<span class=""> 369        message: 'verify_commands disabled by PASSBOX_DISABLE_VERIFY_COMMANDS.',</span>
+<span class=""> 370      });</span>
+<span class=""> 371    }</span>
+<span class=""> 372  </span>
+<span class=""> 373    const shouldVerify =</span>
+<span class=""> 374      !evidenceErrors.size &amp;&amp;</span>
+<span class=""> 375      !params.skipVerification &amp;&amp;</span>
+<span class=""> 376      !verifyDisabled &amp;&amp;</span>
+<span class=""> 377      effectiveExecutionStatus !== 'canceled' &amp;&amp;</span>
+<span class=""> 378      !isCancelRequested() &amp;&amp;</span>
+<span class=""> 379      hasVerifyCommands;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、1 / 23、2 / 10</small></template>
+<template id="s4"><p class="sub">src/session/run-finalizer.ts:404–419 · 两轮可见 16/16 行 · 其中对照轮 0 行</p><pre><span class=""> 404      verifyOutcome = await runVerificationCommands(</span>
+<span class=""> 405        workspace,</span>
+<span class=""> 406        taskSnapshot.contract.verify_commands,</span>
+<span class=""> 407        {</span>
+<span class=""> 408          signal: params.signal,</span>
+<span class=""> 409          logFilePath: runPaths.verifyLogFile,</span>
+<span class=""> 410          onCommandEvent(argv, index, status) {</span>
+<span class=""> 411            const [executable, ...args] = argv;</span>
+<span class=""> 412            const displayArgv = [path.isAbsolute(executable) ? path.basename(executable) : executable, ...args];</span>
+<span class=""> 413            const label = displayArgv.map((arg) =&gt; /\s/.test(arg) ? JSON.stringify(arg) : arg).join(' ');</span>
+<span class=""> 414            recordActivity('command', 'verify[' + index + ']: ' + label, status);</span>
+<span class=""> 415          },</span>
+<span class=""> 416          onChildSpawned(pid) {</span>
+<span class=""> 417            registerTarget(archive, taskId, runId, pid);</span>
+<span class=""> 418          },</span>
+<span class=""> 419        }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、1 / 18、1 / 21</small></template>
+<template id="s5"><p class="sub">src/evidence/verifier.ts:145 · 两轮可见 1/1 行 · 其中对照轮 1 行</p><pre><span class=""> 145      const env = buildCleanGitEnv();</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10</small></template>
+<template id="s6"><p class="sub">src/evidence/verifier.ts:222–233 · 两轮可见 11/11 行 · 其中对照轮 0 行</p><pre><span class=""> 222      const child = spawn(prepared.cmd, prepared.args, {</span>
+<span class=""> 223        cwd: targetCwd,</span>
+<span class=""> 224        env,</span>
+<span class=""> 225        detached: process.platform !== 'win32',</span>
+<span class=""> 226        windowsHide: true,</span>
+<span class=""> 227        windowsVerbatimArguments: prepared.windowsVerbatimArguments,</span>
+<span class=""> 228        stdio: ['ignore', 'pipe', 'pipe'],</span>
+<span class=""> 229      });</span>
+<span class=""> 230  </span>
+<span class=""> 231      if (child.pid) {</span>
+<span class=""> 232        options?.onChildSpawned?.(child.pid);</span>
+<span class=""> 233      }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 14、1 / 16</small></template>
+<template id="s7"><p class="sub">src/evidence/git-snapshot.ts:18–29 · 两轮可见 12/12 行 · 其中对照轮 0 行</p><pre><span class="">  18  export function buildCleanGitEnv(extra?: Record&lt;string, string&gt;): NodeJS.ProcessEnv {</span>
+<span class="">  19    const env: NodeJS.ProcessEnv = { ...process.env };</span>
+<span class="">  20    for (const key of STRIPPED_GIT_ENV_KEYS) {</span>
+<span class="">  21      delete env[key];</span>
+<span class="">  22    }</span>
+<span class="">  23    env.GIT_TERMINAL_PROMPT = '0';</span>
+<span class="">  24    env.GIT_OPTIONAL_LOCKS = '0';</span>
+<span class="">  25    env.LC_ALL = 'C';</span>
+<span class="">  26    if (extra) {</span>
+<span class="">  27      Object.assign(env, extra);</span>
+<span class="">  28    }</span>
+<span class="">  29    return env;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 12</small></template>
+<template id="s8"><p class="sub">src/session/run-worker.ts:163–185 · 两轮可见 23/23 行 · 其中对照轮 23 行</p><pre><span class=""> 163      finalizing = true;</span>
+<span class=""> 164      registerTarget(archive, taskId, runId, null);</span>
+<span class=""> 165      await finalizeRunAndPublishRevision({</span>
+<span class=""> 166        archive,</span>
+<span class=""> 167        taskId,</span>
+<span class=""> 168        runId,</span>
+<span class=""> 169        review: adapterResult.report?.review,</span>
+<span class=""> 170        executionStatus: adapterResult.executionStatus,</span>
+<span class=""> 171        reportedStatus: adapterResult.reportedStatus,</span>
+<span class=""> 172        blockers: adapterResult.report?.blockers ?? [],</span>
+<span class=""> 173        counterEvidence: adapterResult.report?.counter_evidence ?? [],</span>
+<span class=""> 174        nativeEvents: adapterResult.nativeEvents,</span>
+<span class=""> 175        exitCode: adapterResult.exitCode,</span>
+<span class=""> 176        exitReason: adapterResult.exitReason,</span>
+<span class=""> 177        durationMs: adapterResult.durationMs,</span>
+<span class=""> 178        resolvedModel: adapterResult.resolvedModel,</span>
+<span class=""> 179        modelSource: adapterResult.modelSource,</span>
+<span class=""> 180        reasoningEffort: adapterResult.reasoningEffort,</span>
+<span class=""> 181        lastEvent: adapterResult.lastEvent,</span>
+<span class=""> 182        usage: adapterResult.usage,</span>
+<span class=""> 183        stderrSummary: adapterResult.stderrSummary,</span>
+<span class=""> 184        signal: abortController.signal,</span>
+<span class=""> 185      });</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、2 / 14、1 / 10</small></template>
+<template id="s9"><p class="sub">src/session/run-finalizer.ts:314–319 · 两轮可见 6/6 行 · 其中对照轮 0 行</p><pre><span class=""> 314    let checkpoint: ReturnType&lt;typeof readCheckpoint&gt;;</span>
+<span class=""> 315    try {</span>
+<span class=""> 316      checkpoint = readCheckpoint(runPaths.runDir);</span>
+<span class=""> 317      if (checkpoint) {</span>
+<span class=""> 318        params = { ...params, ...checkpoint.execution, skipVerification: true, verificationSkipReason: 'recovery' };</span>
+<span class=""> 319      }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18</small></template>
+<template id="s10"><p class="sub">src/session/run-finalizer.ts:352–353 · 两轮可见 2/2 行 · 其中对照轮 0 行</p><pre><span class=""> 352    // 1. Capture post-Codex execution snapshot</span>
+<span class=""> 353    const execSnap = checkpoint?.snapshot ?? snapshotOrFallback(runSnapshot.pre_run_tree_oid);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 23、1 / 25</small></template>
+<template id="s11"><p class="sub">src/session/run-finalizer.ts:381–392 · 两轮可见 10/10 行 · 其中对照轮 5 行</p><pre><span class=""> 381    let verifyOutcome: Awaited&lt;ReturnType&lt;typeof runVerificationCommands&gt;&gt; = checkpoint?.verification ??</span>
+<span class=""> 382      { status: 'not_run', results: [], combinedLog: '', aborted: false, truncated: false };</span>
+<span class=""> 383    if (hasVerifyCommands &amp;&amp; !checkpoint?.verification &amp;&amp; params.verificationSkipReason === 'recovery') {</span>
+<span class=""> 384      effectiveNativeEvents.push({ source: 'native_harness_event',</span>
+<span class=""> 385        message: 'No complete verification result survived. Recovery did not execute verify_commands.' });</span>
+<span class=""> 386    }</span>
+<span class=""> 387  </span>
+<span class=""> 388    const recordActivity = (kind: RunActivityItem['kind'], label: string, status: RunActivityItem['status']) =&gt;</span>
+<span class=""> 389      archive.appendRunActivity(taskId, runId, { at: new Date().toISOString(), kind, label, status });</span>
+<span class=""> 390  </span>
+<span class=""> 391    if (shouldVerify) {</span>
+<span class=""> 392      saveCheckpoint(runPaths.runDir, params, execSnap);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10、1 / 18、1 / 21</small></template>
+<template id="s12"><p class="sub">src/session/run-finalizer.ts:434–438 · 两轮可见 5/5 行 · 其中对照轮 0 行</p><pre><span class=""> 434    const finalSnap = checkpoint?.finalSnapshot ??</span>
+<span class=""> 435      (shouldVerify || checkpoint ? snapshotOrFallback(execSnap.tree_oid) : execSnap);</span>
+<span class=""> 436    if (!checkpoint &amp;&amp; !evidenceErrors.size &amp;&amp; params.verificationSkipReason !== 'recovery') {</span>
+<span class=""> 437      saveCheckpoint(runPaths.runDir, { ...params, executionStatus: effectiveExecutionStatus },</span>
+<span class=""> 438        execSnap, verifyOutcome, finalSnap);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18</small></template>
+<template id="s13"><p class="sub">src/session/recovery.ts:33–58 · 两轮可见 25/25 行 · 其中对照轮 25 行</p><pre><span class="">  33  interface FinalizationCheckpoint {</span>
+<span class="">  34    execution: Pick&lt;FinalizeRunEvidenceParams,</span>
+<span class="">  35      'executionStatus' | 'exitCode' | 'exitReason' | 'durationMs' | 'usage' | 'resolvedModel' |</span>
+<span class="">  36      'modelSource' | 'reasoningEffort' | 'nativeEvents' | 'reportedStatus' | 'blockers' | 'counterEvidence' | 'review'&gt;;</span>
+<span class="">  37    snapshot: SnapshotCapture;</span>
+<span class="">  38    verification?: Outcome;</span>
+<span class="">  39    finalSnapshot?: SnapshotCapture;</span>
+<span class="">  40  }</span>
+<span class="">  41  </span>
+<span class="">  42  // Persist before the first external verification command, then atomically replace</span>
+<span class="">  43  // only after the complete result exists. Absence of a result is never permission to retry.</span>
+<span class="">  44  export function saveCheckpoint(runDir: string, params: FinalizeRunEvidenceParams,</span>
+<span class="">  45    snapshot: SnapshotCapture, outcome?: Outcome, finalSnapshot?: SnapshotCapture): void {</span>
+<span class="">  46    const { executionStatus, exitCode, exitReason, durationMs, usage, resolvedModel, modelSource,</span>
+<span class="">  47      reasoningEffort, nativeEvents, reportedStatus, blockers, counterEvidence, review } = params;</span>
+<span class="">  48    const checkpoint: FinalizationCheckpoint = {</span>
+<span class="">  49      execution: { executionStatus, exitCode, exitReason, durationMs, usage, resolvedModel, modelSource,</span>
+<span class="">  50        reasoningEffort, reportedStatus, blockers, counterEvidence, review,</span>
+<span class="">  51        nativeEvents: nativeEvents.map(e =&gt; ({ ...e, message: redactSensitiveText(e.message) })) },</span>
+<span class="">  52      snapshot, finalSnapshot,</span>
+<span class="">  53      verification: outcome &amp;&amp; {</span>
+<span class="">  54        ...outcome,</span>
+<span class="">  55        results: outcome.results.map(result =&gt; ({ ...result, argv: redactArgv(result.argv) })),</span>
+<span class="">  56      },</span>
+<span class="">  57    };</span>
+<span class="">  58    writeAtomicJson(path.join(runDir, 'finalization.json'), checkpoint);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10、1 / 10</small></template>
+<template id="s14"><p class="sub">src/session/session-manager.ts:251–282 · 两轮可见 31/31 行 · 其中对照轮 31 行</p><pre><span class=""> 251      const wasCanceled = Boolean(</span>
+<span class=""> 252        refreshedRun.cancel_requested_at || fs.existsSync(runPaths.cancelFlagFile)</span>
+<span class=""> 253      );</span>
+<span class=""> 254      const recStatus = wasCanceled ? 'canceled' : 'failed';</span>
+<span class=""> 255  </span>
+<span class=""> 256      await finalizeRunAndPublishRevision({</span>
+<span class=""> 257        archive: this.archive,</span>
+<span class=""> 258        taskId,</span>
+<span class=""> 259        runId: refreshedRun.run_id,</span>
+<span class=""> 260        executionStatus: recStatus,</span>
+<span class=""> 261        reportedStatus: parsedReport.reportedStatus,</span>
+<span class=""> 262        review: parsedReport.report?.review,</span>
+<span class=""> 263        blockers: parsedReport.report?.blockers ?? [],</span>
+<span class=""> 264        counterEvidence: parsedReport.report?.counter_evidence ?? [],</span>
+<span class=""> 265        nativeEvents: [</span>
+<span class=""> 266          {</span>
+<span class=""> 267            source: 'native_harness_event',</span>
+<span class=""> 268            message: wasCanceled</span>
+<span class=""> 269              ? 'Execution terminated on cancellation.'</span>
+<span class=""> 270              : 'Worker process exited unexpectedly; recovered workspace evidence.',</span>
+<span class=""> 271          },</span>
+<span class=""> 272        ],</span>
+<span class=""> 273        exitCode: null,</span>
+<span class=""> 274        exitReason: classifyExitReason({</span>
+<span class=""> 275          executionStatus: recStatus,</span>
+<span class=""> 276          exitCode: null,</span>
+<span class=""> 277          workerCrashed: !wasCanceled,</span>
+<span class=""> 278        }),</span>
+<span class=""> 279        usage: null,</span>
+<span class=""> 280        stderrSummary,</span>
+<span class=""> 281        skipVerification: true,</span>
+<span class=""> 282        verificationSkipReason: 'recovery',</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10、1 / 10、1 / 16</small></template>
+<template id="s15"><p class="sub">src/interface/requests.ts:25–46 · 两轮可见 22/22 行 · 其中对照轮 22 行</p><pre><span class="">  25  export async function withRequestReceipt&lt;T&gt;(dir: string, name: string, args: Record&lt;string,unknown&gt;,</span>
+<span class="">  26    prepareAndLaunch: (reserve: () =&gt; void) =&gt; Promise&lt;T&gt;): Promise&lt;T&gt; {</span>
+<span class="">  27    if (args.request_id === undefined) return prepareAndLaunch(() =&gt; {});</span>
+<span class="">  28    const id = readIdentifier(args.request_id, 'request_id');</span>
+<span class="">  29    const key = createHash('sha256').update(id).digest('hex');</span>
+<span class="">  30    const fingerprint = createHash('sha256').update(JSON.stringify([name, canonical(args)])).digest('hex');</span>
+<span class="">  31    const file = path.join(dir, 'requests', key + '.json');</span>
+<span class="">  32    return withDirectoryLockAsync(file + '.lock', async () =&gt; {</span>
+<span class="">  33      if (fs.existsSync(file)) {</span>
+<span class="">  34        const prior = readJsonWithRetry&lt;{fingerprint:string; result?:T}&gt;(file);</span>
+<span class="">  35        if (prior.fingerprint !== fingerprint) throw new Error('request_id already belongs to a different request.');</span>
+<span class="">  36        if (prior.result === undefined) throw new Error('Unconfirmed request. Inspect the task board before reissuing with a new request_id.');</span>
+<span class="">  37        return { ...prior.result, replayed: true };</span>
+<span class="">  38      }</span>
+<span class="">  39      let reserved = false;</span>
+<span class="">  40      const result = await prepareAndLaunch(() =&gt; {</span>
+<span class="">  41        if (reserved) return;</span>
+<span class="">  42        writeAtomicJson(file, { fingerprint });</span>
+<span class="">  43        reserved = true;</span>
+<span class="">  44      });</span>
+<span class="">  45      writeAtomicJson(file, { fingerprint, result });</span>
+<span class="">  46      return result;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10</small></template>
+<template id="s16"><p class="sub">src/session/session-manager.ts:365 · 两轮可见 1/1 行 · 其中对照轮 0 行</p><pre><span class=""> 365      const runId = 'run_1';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16</small></template>
+<template id="s17"><p class="sub">src/session/session-manager.ts:388–418 · 两轮可见 23/30 行 · 其中对照轮 1 行</p><pre><span class=""> 388          reserve?.();</span>
+<span class=""> 389          const execWs =</span>
+<span class=""> 390            workspaceMode === 'worktree'</span>
+<span class=""> 391              ? prepareManagedWorktree(</span>
+<span class=""> 392                  repoRoot,</span>
+<span class=""> 393                  taskId,</span>
+<span class=""> 394                  this.archive.worktreesRootDir(),</span>
+<span class=""> 395                  baselineSnapshot</span>
+<span class=""> 396                )</span>
+<span class=""> 397              : repoRoot;</span>
+<span class=""> 398  </span>
+<span class=""> 399          if (pinned &amp;&amp; workspaceMode === 'worktree') {</span>
+<span class=""> 400            const actual = captureWorkspaceSnapshot(execWs);</span>
+<span class=""> 401            checkRunInputs(inputs, actual.tree_oid, 0);</span>
+<span class=""> 402            baselineSnapshot = actual;</span>
+<span class=""> 403          }</span>
+<span class=""> 404          const runPaths = this.archive.runPaths(taskId, runId);</span>
+<span class=""> 405          const runSpec: WorkerRunSpec = {</span>
+<span class=""> 406            server_version: RUNTIME_VERSION,</span>
+<span class=""> 407            intent,</span>
+<span class=""> 408            data_dir: this.archive.dataDir,</span>
+<span class=""> 409            task_id: taskId,</span>
+<span class=""> 410            run_id: runId,</span>
+<span class="absent"> 411            execution_workspace: execWs,</span>
+<span class="absent"> 412            prompt,</span>
+<span class="absent"> 413            resume_thread_id: null,</span>
+<span class="absent"> 414            model: requestedModel,</span>
+<span class="absent"> 415            reasoning_effort: requestedEffort,</span>
+<span class="absent"> 416            timeout_ms,</span>
+<span class="absent"> 417          };</span>
+<span class=""> 418          writeAtomicJson(runPaths.specFile, runSpec);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16、2 / 12、1 / 21、1 / 10</small></template>
+<template id="s18"><p class="sub">src/session/session-manager.ts:481–498 · 两轮可见 5/17 行 · 其中对照轮 0 行</p><pre><span class=""> 481          writeAtomicJson(this.archive.taskStateFile(taskId), taskRecord);</span>
+<span class=""> 482          this.archive.writeCoordinatorActivity(taskId, {</span>
+<span class="absent"> 483            caller,</span>
+<span class="absent"> 484            last_action: 'delegated',</span>
+<span class="absent"> 485            last_action_at: now,</span>
+<span class="absent"> 486            last_action_detail: `${runId} (initial)`,</span>
+<span class="absent"> 487          });</span>
+<span class="absent"> 488          return { executionWorkspace: execWs, spec: runSpec };</span>
+<span class="absent"> 489        }</span>
+<span class="absent"> 490      );</span>
+<span class=""> 491  </span>
+<span class=""> 492      const spawned = spawnDetachedRunWorker(spec);</span>
+<span class="absent"> 493      mutateTaskRecord(this.archive, taskId, (task) =&gt; {</span>
+<span class="absent"> 494        const r = task.runs.find((x) =&gt; x.run_id === runId);</span>
+<span class="absent"> 495        if (r &amp;&amp; r.worker_pid === null) {</span>
+<span class=""> 496          r.worker_pid = spawned.pid;</span>
+<span class=""> 497          r.worker_identity = spawned.identity;</span>
+<span class="absent"> 498        }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10</small></template>
+<template id="s19"><p class="sub">src/session/session-manager.ts:748–765 · 两轮可见 18/18 行 · 其中对照轮 18 行</p><pre><span class=""> 748      const enqueue = (t: TaskRecord) =&gt; {</span>
+<span class=""> 749        if (resetContext) {</span>
+<span class=""> 750          throw new Error(`Cannot start reset_context run for &quot;${t.task_id}&quot;: active run &quot;${t.active_run_id}&quot; is running.`);</span>
+<span class=""> 751        }</span>
+<span class=""> 752        const { inputs, timeout_ms } = prepare(t);</span>
+<span class=""> 753        const queue = t.queued_steers ?? (t.queued_steer ? [t.queued_steer] : []);</span>
+<span class=""> 754        reserve?.();</span>
+<span class=""> 755        if (caller) mergeTaskCaller(t, caller);</span>
+<span class=""> 756        queue.push({</span>
+<span class=""> 757          instruction: params.instruction.trim(), reset_context: false, queued_at: new Date().toISOString(),</span>
+<span class=""> 758          inputs, timeout_ms, expected_revision: params.expected_revision,</span>
+<span class=""> 759          ...(requestedModel ? { model: requestedModel } : {}),</span>
+<span class=""> 760          ...(requestedEffort ? { reasoning_effort: requestedEffort } : {}),</span>
+<span class=""> 761          ...(caller ? { caller } : {}),</span>
+<span class=""> 762        });</span>
+<span class=""> 763        t.queued_steers = queue;</span>
+<span class=""> 764        t.queued_steer = queue[0];</span>
+<span class=""> 765        return { action: 'queued' as const, active_run_id: t.active_run_id, queue_position: queue.length };</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12</small></template>
+<template id="s20"><p class="sub">src/session/session-manager.ts:843–844 · 两轮可见 2/2 行 · 其中对照轮 2 行</p><pre><span class=""> 843          const nextSeq = t.runs.length + 1;</span>
+<span class=""> 844          const launchedRunId = `run_${nextSeq}`;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12</small></template>
+<template id="s21"><p class="sub">src/session/session-manager.ts:877–878 · 两轮可见 2/2 行 · 其中对照轮 1 行</p><pre><span class=""> 877          reserve?.();</span>
+<span class=""> 878          writeAtomicJson(runPaths.specFile, spec);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 10</small></template>
+<template id="s22"><p class="sub">src/interface/mcp-server.ts:229–240 · 两轮可见 12/12 行 · 其中对照轮 0 行</p><pre><span class=""> 229            // Enforce the actual JSON-RPC text envelope, including long escaped IDs and framing.</span>
+<span class=""> 230            // UI structuredContent is independently bounded by the board serializer.</span>
+<span class=""> 231            const textReply = JSON.stringify({ jsonrpc: '2.0', id, result: { ...result, structuredContent: undefined } });</span>
+<span class=""> 232            const bytes = Buffer.byteLength(textReply);</span>
+<span class=""> 233            const overhead = framingMode === 'jsonl' ? 1 : Buffer.byteLength('Content-Length: ' + bytes + '\r\n\r\n');</span>
+<span class=""> 234            const cap = toolName === 'passbox_status' ? 512 : 32 * 1024;</span>
+<span class=""> 235            if (bytes + overhead &gt; cap) {</span>
+<span class=""> 236              const error = { code: -32600, message: 'Request ID exceeds the reply budget. Use a shorter ID.' };</span>
+<span class=""> 237              const reply = { jsonrpc: '2.0', id, error };</span>
+<span class=""> 238              if (Buffer.byteLength(JSON.stringify(reply)) + 32 &gt; cap) reply.id = null;</span>
+<span class=""> 239              writeRpcMessage(reply);</span>
+<span class=""> 240            } else writeRpcMessage({ jsonrpc: '2.0', id, result });</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16</small></template>
+<template id="s23"><p class="sub">src/interface/mcp-server.ts:274–323 · 两轮可见 46/46 行 · 其中对照轮 0 行</p><pre><span class=""> 274  let inputBuffer = Buffer.alloc(0);</span>
+<span class=""> 275  </span>
+<span class=""> 276  function tryConsumeContentLength(): boolean {</span>
+<span class=""> 277    framingMode = 'content-length';</span>
+<span class=""> 278    const sep = inputBuffer.indexOf('\r\n\r\n');</span>
+<span class=""> 279    if (sep === -1) return false;</span>
+<span class=""> 280    const header = inputBuffer.subarray(0, sep).toString('utf8');</span>
+<span class=""> 281    const match = /Content-Length:\s*(\d+)/i.exec(header);</span>
+<span class=""> 282    if (!match) {</span>
+<span class=""> 283      inputBuffer = inputBuffer.subarray(sep + 4);</span>
+<span class=""> 284      return true;</span>
+<span class=""> 285    }</span>
+<span class=""> 286    const bodyBytes = Number(match[1]);</span>
+<span class=""> 287    const start = sep + 4;</span>
+<span class=""> 288    if (inputBuffer.length &lt; start + bodyBytes) return false;</span>
+<span class=""> 289    const body = inputBuffer.subarray(start, start + bodyBytes).toString('utf8');</span>
+<span class=""> 290    inputBuffer = inputBuffer.subarray(start + bodyBytes);</span>
+<span class=""> 291    try {</span>
+<span class=""> 292      void handleJsonRpcMessage(JSON.parse(body) as JsonRpcRequest);</span>
+<span class=""> 293    } catch {}</span>
+<span class=""> 294    return true;</span>
+<span class=""> 295  }</span>
+<span class=""> 296  </span>
+<span class=""> 297  function tryConsumeJsonLine(): boolean {</span>
+<span class=""> 298    const nl = inputBuffer.indexOf(0x0a);</span>
+<span class=""> 299    if (nl === -1) return false;</span>
+<span class=""> 300    const line = inputBuffer.subarray(0, nl).toString('utf8').trim();</span>
+<span class=""> 301    inputBuffer = inputBuffer.subarray(nl + 1);</span>
+<span class=""> 302    if (line) {</span>
+<span class=""> 303      try {</span>
+<span class=""> 304        void handleJsonRpcMessage(JSON.parse(line) as JsonRpcRequest);</span>
+<span class=""> 305      } catch {}</span>
+<span class=""> 306    }</span>
+<span class=""> 307    return true;</span>
+<span class=""> 308  }</span>
+<span class=""> 309  </span>
+<span class=""> 310  function drainInputBuffer(): void {</span>
+<span class=""> 311    while (inputBuffer.length &gt; 0) {</span>
+<span class=""> 312      const prefix = inputBuffer.subarray(0, Math.min(inputBuffer.length, 64)).toString('utf8');</span>
+<span class=""> 313      const progressed = /^Content-Length:/i.test(prefix)</span>
+<span class=""> 314        ? tryConsumeContentLength()</span>
+<span class=""> 315        : tryConsumeJsonLine();</span>
+<span class=""> 316      if (!progressed) return;</span>
+<span class=""> 317    }</span>
+<span class=""> 318  }</span>
+<span class=""> 319  </span>
+<span class=""> 320  process.stdin.on('data', (chunk: Buffer | string) =&gt; {</span>
+<span class=""> 321    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');</span>
+<span class=""> 322    inputBuffer = Buffer.concat([inputBuffer, buf]);</span>
+<span class=""> 323    drainInputBuffer();</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16</small></template>
+<template id="s24"><p class="sub">src/adapters/codex-adapter.ts:433–497 · 两轮可见 51/62 行 · 其中对照轮 0 行</p><pre><span class=""> 433      const decoder = new StringDecoder('utf8');</span>
+<span class=""> 434      let lineBuf = '';</span>
+<span class=""> 435      const writeRedactedTraceLine = (line: string) =&gt; {</span>
+<span class=""> 436        try {</span>
+<span class=""> 437          fs.writeSync(traceFd, Buffer.from(`${redactSensitiveText(line)}\n`, 'utf8'));</span>
+<span class=""> 438        } catch {}</span>
+<span class=""> 439      };</span>
+<span class=""> 440      const consumeLines = (chunkStr: string, flushAll = false) =&gt; {</span>
+<span class=""> 441        lineBuf += chunkStr;</span>
+<span class=""> 442        let nlIdx: number;</span>
+<span class=""> 443        while ((nlIdx = lineBuf.indexOf('\n')) !== -1) {</span>
+<span class=""> 444          const rawLine = lineBuf.slice(0, nlIdx).trim();</span>
+<span class=""> 445          lineBuf = lineBuf.slice(nlIdx + 1);</span>
+<span class=""> 446          if (!rawLine) continue;</span>
+<span class=""> 447          writeRedactedTraceLine(rawLine);</span>
+<span class=""> 448          try {</span>
+<span class=""> 449            const parsed = JSON.parse(rawLine);</span>
+<span class=""> 450            if (parsed &amp;&amp; typeof parsed === 'object' &amp;&amp; !Array.isArray(parsed)) {</span>
+<span class=""> 451              handleJsonEvent(parsed as Record&lt;string, unknown&gt;);</span>
+<span class=""> 452            }</span>
+<span class=""> 453          } catch {}</span>
+<span class=""> 454        }</span>
+<span class=""> 455        if (flushAll &amp;&amp; lineBuf.trim()) {</span>
+<span class=""> 456          const remaining = lineBuf.trim();</span>
+<span class=""> 457          writeRedactedTraceLine(remaining);</span>
+<span class=""> 458          try {</span>
+<span class=""> 459            const parsed = JSON.parse(remaining);</span>
+<span class=""> 460            if (parsed &amp;&amp; typeof parsed === 'object' &amp;&amp; !Array.isArray(parsed)) {</span>
+<span class=""> 461              handleJsonEvent(parsed as Record&lt;string, unknown&gt;);</span>
+<span class=""> 462            }</span>
+<span class=""> 463          } catch {}</span>
+<span class=""> 464          lineBuf = '';</span>
+<span class=""> 465        }</span>
+<span class=""> 466      };</span>
+<span class=""> 467  </span>
+<span class=""> 468      const stderrDecoder = new StringDecoder('utf8');</span>
+<span class=""> 469      let stderrLineBuf = '';</span>
+<span class="absent"> 470      const consumeStderrText = (decoded: string, flushAll = false) =&gt; {</span>
+<span class=""> 471        stderrLineBuf += decoded;</span>
+<span class="absent"> 472        let nlIdx: number;</span>
+<span class=""> 473        while ((nlIdx = stderrLineBuf.indexOf('\n')) !== -1) {</span>
+<span class=""> 474          const lineWithNl = stderrLineBuf.slice(0, nlIdx + 1);</span>
+<span class=""> 475          stderrLineBuf = stderrLineBuf.slice(nlIdx + 1);</span>
+<span class=""> 476          const cleanLine = redactSensitiveText(lineWithNl);</span>
+<span class="absent"> 477          try {</span>
+<span class=""> 478            fs.writeSync(stderrFd, Buffer.from(cleanLine, 'utf8'));</span>
+<span class="absent"> 479          } catch {}</span>
+<span class=""> 480          stderrTail = (stderrTail + cleanLine).slice(-4096);</span>
+<span class="absent"> 481        }</span>
+<span class=""> 482        if (flushAll &amp;&amp; stderrLineBuf.length &gt; 0) {</span>
+<span class=""> 483          const cleanRem = redactSensitiveText(stderrLineBuf);</span>
+<span class="absent"> 484          try {</span>
+<span class=""> 485            fs.writeSync(stderrFd, Buffer.from(cleanRem, 'utf8'));</span>
+<span class="absent"> 486          } catch {}</span>
+<span class=""> 487          stderrTail = (stderrTail + cleanRem).slice(-4096);</span>
+<span class=""> 488          stderrLineBuf = '';</span>
+<span class="absent"> 489        }</span>
+<span class="absent"> 490      };</span>
+<span class=""> 491  </span>
+<span class=""> 492      child.stdout?.on('data', (chunk: Buffer) =&gt; {</span>
+<span class="absent"> 493        consumeLines(decoder.write(chunk));</span>
+<span class="absent"> 494      });</span>
+<span class=""> 495  </span>
+<span class=""> 496      child.stderr?.on('data', (chunk: Buffer) =&gt; {</span>
+<span class=""> 497        consumeStderrText(stderrDecoder.write(chunk));</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、1 / 14</small></template>
+<template id="s25"><p class="sub">src/observability/archive-store.ts:424–435 · 两轮可见 11/11 行 · 其中对照轮 0 行</p><pre><span class=""> 424      if (verifyLogSourceFile &amp;&amp; fs.existsSync(verifyLogSourceFile)) {</span>
+<span class=""> 425        const fileLogText = redactSensitiveText(fs.readFileSync(verifyLogSourceFile, 'utf8').trim());</span>
+<span class=""> 426        if (fileLogText) logParts.push(fileLogText);</span>
+<span class=""> 427      }</span>
+<span class=""> 428      const cleanLogs = logParts.join('\n\n');</span>
+<span class=""> 429      writeAtomicText(logsFile, cleanLogs);</span>
+<span class=""> 430  </span>
+<span class=""> 431      let traceContent = '';</span>
+<span class=""> 432      if (rawTraceSourceFile &amp;&amp; fs.existsSync(rawTraceSourceFile)) {</span>
+<span class=""> 433        traceContent = redactSensitiveText(fs.readFileSync(rawTraceSourceFile, 'utf8'));</span>
+<span class=""> 434      }</span>
+<span class=""> 435      writeAtomicText(traceSnapFile, traceContent);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、1 / 14</small></template>
+<template id="s26"><p class="sub">src/firewall/budgets.ts:14–20 · 两轮可见 0/7 行 · 其中对照轮 0 行</p><pre><span class="absent">  14  export const DEFAULT_BUDGETS: ResolvedBudgets = {</span>
+<span class="absent">  15    statusBytes: 512,</span>
+<span class="absent">  16    summaryBytes: 2 * 1024,</span>
+<span class="absent">  17    previewBytes: 12 * 1024,</span>
+<span class="absent">  18    previewLines: 300,</span>
+<span class="absent">  19    recallBytes: 8 * 1024,</span>
+<span class="absent">  20    hardMaxBytes: 32 * 1024,</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>没有匹配位置</small></template>
+<template id="s27"><p class="sub">src/evidence/git-snapshot.ts:127–164 · 两轮可见 36/36 行 · 其中对照轮 0 行</p><pre><span class=""> 127      const addRes = runGitSync(repoRoot, ['add', '-A', '--', '.'], {</span>
+<span class=""> 128        GIT_INDEX_FILE: tempIndex,</span>
+<span class=""> 129      });</span>
+<span class=""> 130      if (addRes.status !== 0) {</span>
+<span class=""> 131        throw new Error(</span>
+<span class=""> 132          `Snapshot git add -A failed (exit ${addRes.status}): ${addRes.stderr.trim()}`</span>
+<span class=""> 133        );</span>
+<span class=""> 134      }</span>
+<span class=""> 135      if (addRes.stderr.trim()) {</span>
+<span class=""> 136        const cleanNote = addRes.stderr</span>
+<span class=""> 137          .trim()</span>
+<span class=""> 138          .split(/\r?\n/)</span>
+<span class=""> 139          .slice(0, 2)</span>
+<span class=""> 140          .join('; ');</span>
+<span class=""> 141        if (cleanNote) scopeNotes.push(`git-add: ${cleanNote}`);</span>
+<span class=""> 142      }</span>
+<span class=""> 143  </span>
+<span class=""> 144      const treeRes = runGitSync(repoRoot, ['write-tree'], {</span>
+<span class=""> 145        GIT_INDEX_FILE: tempIndex,</span>
+<span class=""> 146      });</span>
+<span class=""> 147      if (treeRes.status !== 0 || !treeRes.stdout.trim()) {</span>
+<span class=""> 148        throw new Error(</span>
+<span class=""> 149          `Snapshot git write-tree failed (exit ${treeRes.status}): ${treeRes.stderr.trim()}`</span>
+<span class=""> 150        );</span>
+<span class=""> 151      }</span>
+<span class=""> 152  </span>
+<span class=""> 153      return {</span>
+<span class=""> 154        tree_oid: treeRes.stdout.trim(),</span>
+<span class=""> 155        head_oid: headOid,</span>
+<span class=""> 156        captured_at: new Date().toISOString(),</span>
+<span class=""> 157        dirty_entry_count: dirtyEntryCount,</span>
+<span class=""> 158        scope_notes: scopeNotes,</span>
+<span class=""> 159      };</span>
+<span class=""> 160    } finally {</span>
+<span class=""> 161      try {</span>
+<span class=""> 162        fs.rmSync(tmpDir, { recursive: true, force: true });</span>
+<span class=""> 163      } catch {}</span>
+<span class=""> 164    }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 12、1 / 14</small></template>
+<template id="s28"><p class="sub">src/session/run-finalizer.ts:534–540 · 两轮可见 1/7 行 · 其中对照轮 0 行</p><pre><span class="absent"> 534          published_at: finishedIso,</span>
+<span class="absent"> 535          from_tree_oid: task.latest_tree_oid,</span>
+<span class=""> 536          pre_run_tree_oid: runSnapshot.pre_run_tree_oid,</span>
+<span class="absent"> 537          exec_tree_oid: execSnap.tree_oid,</span>
+<span class="absent"> 538          final_tree_oid: finalSnap.tree_oid,</span>
+<span class="absent"> 539          baseline_tree_oid: task.baseline_snapshot.tree_oid,</span>
+<span class="absent"> 540          execution_status: effectiveExecutionStatus,</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 25</small></template>
+<template id="s29"><p class="sub">src/firewall/evidence-firewall.ts:754–818 · 两轮可见 65/65 行 · 其中对照轮 65 行</p><pre><span class=""> 754      } else if (effectiveSince === task.current_revision - 1) {</span>
+<span class=""> 755        deltaFiles = latestMeta.delta_files;</span>
+<span class=""> 756        deltaTotals = latestMeta.delta_totals;</span>
+<span class=""> 757        rawPreviewSource = this.buildFilteredPreviewPatch(</span>
+<span class=""> 758          task.task_id,</span>
+<span class=""> 759          task.current_revision,</span>
+<span class=""> 760          latestMeta.delta_files,</span>
+<span class=""> 761          false</span>
+<span class=""> 762        );</span>
+<span class=""> 763      } else {</span>
+<span class=""> 764        // Multi-revision jump (e.g., r1 -&gt; r3)</span>
+<span class=""> 765        const sinceMeta = this.archive.readRevisionMetadata(task.task_id, effectiveSince);</span>
+<span class=""> 766        try {</span>
+<span class=""> 767          const rangeDiff = computeTreeDiff(</span>
+<span class=""> 768            task.execution_workspace,</span>
+<span class=""> 769            sinceMeta.final_tree_oid,</span>
+<span class=""> 770            latestMeta.final_tree_oid</span>
+<span class=""> 771          );</span>
+<span class=""> 772          const rangeRecall = this.archive.ensureRangeDiffRecall({</span>
+<span class=""> 773            taskId: task.task_id,</span>
+<span class=""> 774            fromRevision: effectiveSince,</span>
+<span class=""> 775            toRevision: task.current_revision,</span>
+<span class=""> 776            fullPatch: rangeDiff.fullPatch,</span>
+<span class=""> 777            perFilePatches: rangeDiff.perFilePatches,</span>
+<span class=""> 778          });</span>
+<span class=""> 779          extraRecallIds.range_diff = rangeRecall.rangeDiffRecallId;</span>
+<span class=""> 780          deltaFiles = rangeDiff.files.map((f) =&gt; {</span>
+<span class=""> 781            const fileRecallId = rangeRecall.fileRecallIds.get(f.path);</span>
+<span class=""> 782            return fileRecallId ? { ...f, recall_id: fileRecallId } : f;</span>
+<span class=""> 783          });</span>
+<span class=""> 784          deltaTotals = rangeDiff.totals;</span>
+<span class=""> 785          rawPreviewSource = rangeDiff.previewEligiblePatch;</span>
+<span class=""> 786        } catch {</span>
+<span class=""> 787          const chunks: string[] = [];</span>
+<span class=""> 788          const aggregatedByPath = new Map&lt;string, ChangedFileEntry&gt;();</span>
+<span class=""> 789          let summedIns = 0;</span>
+<span class=""> 790          let summedDel = 0;</span>
+<span class=""> 791          for (let r = effectiveSince + 1; r &lt;= task.current_revision; r++) {</span>
+<span class=""> 792            const rMeta = this.archive.readRevisionMetadata(task.task_id, r);</span>
+<span class=""> 793            summedIns += rMeta.delta_totals.insertions;</span>
+<span class=""> 794            summedDel += rMeta.delta_totals.deletions;</span>
+<span class=""> 795            for (const f of rMeta.delta_files) {</span>
+<span class=""> 796              aggregatedByPath.set(f.path, f);</span>
+<span class=""> 797            }</span>
+<span class=""> 798            const filteredChunk = this.buildFilteredPreviewPatch(</span>
+<span class=""> 799              task.task_id,</span>
+<span class=""> 800              r,</span>
+<span class=""> 801              rMeta.delta_files,</span>
+<span class=""> 802              false</span>
+<span class=""> 803            );</span>
+<span class=""> 804            if (filteredChunk.trim()) {</span>
+<span class=""> 805              chunks.push(filteredChunk);</span>
+<span class=""> 806            }</span>
+<span class=""> 807          }</span>
+<span class=""> 808          rawPreviewSource = chunks.join('');</span>
+<span class=""> 809          deltaFiles = Array.from(aggregatedByPath.values()).sort((a, b) =&gt;</span>
+<span class=""> 810            a.path.localeCompare(b.path)</span>
+<span class=""> 811          );</span>
+<span class=""> 812          deltaTotals = {</span>
+<span class=""> 813            files_changed: deltaFiles.length,</span>
+<span class=""> 814            insertions: summedIns,</span>
+<span class=""> 815            deletions: summedDel,</span>
+<span class=""> 816            net_lines: summedIns - summedDel,</span>
+<span class=""> 817          };</span>
+<span class=""> 818          summedRevisions = true;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、2 / 14</small></template>
+<template id="s30"><p class="sub">src/observability/archive-store.ts:646–706 · 两轮可见 8/57 行 · 其中对照轮 1 行</p><pre><span class=""> 646    ensureRangeDiffRecall(params: {</span>
+<span class=""> 647      taskId: string;</span>
+<span class=""> 648      fromRevision: number;</span>
+<span class=""> 649      toRevision: number;</span>
+<span class="absent"> 650      fullPatch: string;</span>
+<span class="absent"> 651      perFilePatches: Map&lt;string, string&gt;;</span>
+<span class="absent"> 652    }): { rangeDiffRecallId: string; fileRecallIds: Map&lt;string, string&gt; } {</span>
+<span class="absent"> 653      const { taskId, fromRevision, toRevision, fullPatch, perFilePatches } = params;</span>
+<span class="absent"> 654      const rangeDiffRecallId = `rc_${taskId}_r${fromRevision}_to_r${toRevision}_diff`;</span>
+<span class="absent"> 655      const fileRecallIds = new Map&lt;string, string&gt;();</span>
+<span class="absent"> 656      for (const targetPath of perFilePatches.keys()) {</span>
+<span class="absent"> 657        fileRecallIds.set(</span>
+<span class="absent"> 658          targetPath,</span>
+<span class="absent"> 659          this.makeRangeFileRecallId(taskId, fromRevision, toRevision, targetPath)</span>
+<span class="absent"> 660        );</span>
+<span class="absent"> 661      }</span>
+<span class=""> 662  </span>
+<span class="absent"> 663      const rangeRegFile = path.join(this.recallRegistryDir(), `${rangeDiffRecallId}.json`);</span>
+<span class="absent"> 664      const allFilesRegistered = Array.from(fileRecallIds.values()).every((id) =&gt;</span>
+<span class="absent"> 665        fs.existsSync(path.join(this.recallRegistryDir(), `${id}.json`))</span>
+<span class="absent"> 666      );</span>
+<span class="absent"> 667      if (fs.existsSync(rangeRegFile) &amp;&amp; allFilesRegistered) {</span>
+<span class="absent"> 668        return { rangeDiffRecallId, fileRecallIds };</span>
+<span class="absent"> 669      }</span>
+<span class=""> 670  </span>
+<span class="absent"> 671      const now = new Date().toISOString();</span>
+<span class="absent"> 672      const rangeDir = path.join(</span>
+<span class="absent"> 673        this.taskDir(taskId),</span>
+<span class="absent"> 674        'ranges',</span>
+<span class="absent"> 675        `r${fromRevision}-to-r${toRevision}`</span>
+<span class="absent"> 676      );</span>
+<span class="absent"> 677      const rangeFilesDir = path.join(rangeDir, 'files');</span>
+<span class="absent"> 678      fs.mkdirSync(rangeFilesDir, { recursive: true });</span>
+<span class=""> 679  </span>
+<span class="absent"> 680      const rangeDiffFile = path.join(rangeDir, 'range.diff');</span>
+<span class="absent"> 681      writeAtomicText(rangeDiffFile, fullPatch);</span>
+<span class=""> 682      this.registerRecallEntry({</span>
+<span class="absent"> 683        recall_id: rangeDiffRecallId,</span>
+<span class="absent"> 684        task_id: taskId,</span>
+<span class="absent"> 685        revision: toRevision,</span>
+<span class="absent"> 686        kind: 'range_diff',</span>
+<span class=""> 687        file_path_rel: path.relative(this.dataDir, rangeDiffFile),</span>
+<span class="absent"> 688        byte_length: Buffer.byteLength(fullPatch, 'utf8'),</span>
+<span class="absent"> 689        created_at: now,</span>
+<span class="absent"> 690      });</span>
+<span class=""> 691  </span>
+<span class="absent"> 692      for (const [targetPath, patchText] of perFilePatches.entries()) {</span>
+<span class="absent"> 693        const fileHash = shortHash(targetPath, 8);</span>
+<span class="absent"> 694        const fileDiffPath = path.join(rangeFilesDir, `${fileHash}.diff`);</span>
+<span class="absent"> 695        writeAtomicText(fileDiffPath, patchText);</span>
+<span class="absent"> 696        const id = fileRecallIds.get(targetPath)!;</span>
+<span class=""> 697        this.registerRecallEntry({</span>
+<span class="absent"> 698          recall_id: id,</span>
+<span class="absent"> 699          task_id: taskId,</span>
+<span class="absent"> 700          revision: toRevision,</span>
+<span class="absent"> 701          kind: 'file_diff',</span>
+<span class="absent"> 702          patch_format: 'verbatim',</span>
+<span class="absent"> 703          target_path: targetPath,</span>
+<span class=""> 704          file_path_rel: path.relative(this.dataDir, fileDiffPath),</span>
+<span class="absent"> 705          byte_length: Buffer.byteLength(patchText, 'utf8'),</span>
+<span class="absent"> 706          created_at: now,</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、2 / 12、1 / 25、1 / 18</small></template>
+<template id="s31"><p class="sub">src/observability/archive-store.ts:18–29 · 两轮可见 12/12 行 · 其中对照轮 0 行</p><pre><span class="">  18  export function resolvePluginDataDir(explicitDataDir?: string): string {</span>
+<span class="">  19    const raw =</span>
+<span class="">  20      explicitDataDir ||</span>
+<span class="">  21      process.env.PASSBOX_DATA_DIR ||</span>
+<span class="">  22      process.env.PLUGIN_DATA ||</span>
+<span class="">  23      path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'passbox');</span>
+<span class="">  24    const resolved = path.resolve(raw);</span>
+<span class="">  25    if (!fs.existsSync(resolved)) fs.mkdirSync(resolved, { recursive: true });</span>
+<span class="">  26    // A migrated PLUGIN_DATA can traverse multiple Windows junctions. Pin only</span>
+<span class="">  27    // the configured root, before constructing worker, lock and Codex -o paths.</span>
+<span class="">  28    // Do not follow links inside tasks or redirect output to another archive.</span>
+<span class="">  29    return fs.realpathSync.native(resolved);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、1 / 14</small></template>
+<template id="s32"><p class="sub">src/observability/archive-store.ts:208–209 · 两轮可见 2/2 行 · 其中对照轮 0 行</p><pre><span class=""> 208    globalLockDir(): string {</span>
+<span class=""> 209      return path.join(this.dataDir, 'locks', 'workspace-registry.lock');</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18</small></template>
+<template id="s33"><p class="sub">src/session/run-finalizer.ts:64–67 · 两轮可见 4/4 行 · 其中对照轮 0 行</p><pre><span class="">  64  export function normalizeWorkspaceComparisonKey(workspacePath: string): string {</span>
+<span class="">  65    let resolved = path.resolve(workspacePath);</span>
+<span class="">  66    try { resolved = fs.realpathSync.native(resolved); } catch { /* A removed worktree may no longer exist. */ }</span>
+<span class="">  67    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、1 / 23</small></template>
+<template id="s34"><p class="sub">src/session/session-manager.ts:286–308 · 两轮可见 21/21 行 · 其中对照轮 0 行</p><pre><span class=""> 286    private async ensureWorkspaceAvailableForWrite(</span>
+<span class=""> 287      executionWorkspace: string,</span>
+<span class=""> 288      excludeTaskId?: string</span>
+<span class=""> 289    ): Promise&lt;void&gt; {</span>
+<span class=""> 290      const targetKey = normalizeWorkspaceComparisonKey(executionWorkspace);</span>
+<span class=""> 291      const taskDirs = this.archive.listTaskIds();</span>
+<span class=""> 292  </span>
+<span class=""> 293      for (const otherId of taskDirs) {</span>
+<span class=""> 294        if (otherId === excludeTaskId) continue;</span>
+<span class=""> 295        const stateFile = this.archive.taskStateFile(otherId);</span>
+<span class=""> 296        if (!fs.existsSync(stateFile)) continue;</span>
+<span class=""> 297        const other = readJsonWithRetry&lt;TaskRecord&gt;(stateFile);</span>
+<span class=""> 298        if (other.state !== 'running') continue;</span>
+<span class=""> 299        if (normalizeWorkspaceComparisonKey(other.execution_workspace) !== targetKey) continue;</span>
+<span class=""> 300  </span>
+<span class=""> 301        const { task: reconciled } = await this.getAndReconcileTask(otherId);</span>
+<span class=""> 302        if (reconciled.state === 'running') {</span>
+<span class=""> 303          throw new Error(</span>
+<span class=""> 304            `Workspace &quot;${executionWorkspace}&quot; already has an active running task (&quot;${otherId}&quot;). ` +</span>
+<span class=""> 305              `Collect, steer, or cancel &quot;${otherId}&quot;, or set contract.workspace_mode=&quot;worktree&quot;.`</span>
+<span class=""> 306          );</span>
+<span class=""> 307        }</span>
+<span class=""> 308      }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16、1 / 21、1 / 10</small></template>
+<template id="s35"><p class="sub">src/session/session-manager.ts:373–402 · 两轮可见 28/28 行 · 其中对照轮 1 行</p><pre><span class=""> 373      const { executionWorkspace, spec } = await withDirectoryLockAsync(</span>
+<span class=""> 374        this.archive.globalLockDir(),</span>
+<span class=""> 375        async () =&gt; {</span>
+<span class=""> 376          if (workspaceMode === 'snapshot') {</span>
+<span class=""> 377            await this.ensureWorkspaceAvailableForWrite(repoRoot);</span>
+<span class=""> 378          }</span>
+<span class=""> 379  </span>
+<span class=""> 380          let baselineSnapshot = captureWorkspaceSnapshot(repoRoot);</span>
+<span class=""> 381          const pinned = inputs.find(ref =&gt; ref.relation === 'reviews');</span>
+<span class=""> 382          if (pinned &amp;&amp; workspaceMode === 'worktree') {</span>
+<span class=""> 383            baselineSnapshot = { ...baselineSnapshot, tree_oid: pinned.tree_oid,</span>
+<span class=""> 384              scope_notes: [`Review input ${pinned.task_id} r${pinned.revision}`] };</span>
+<span class=""> 385          }</span>
+<span class=""> 386          checkRunInputs(inputs, baselineSnapshot.tree_oid, 0);</span>
+<span class=""> 387          // An interrupted worktree creation is also an uncertain external effect.</span>
+<span class=""> 388          reserve?.();</span>
+<span class=""> 389          const execWs =</span>
+<span class=""> 390            workspaceMode === 'worktree'</span>
+<span class=""> 391              ? prepareManagedWorktree(</span>
+<span class=""> 392                  repoRoot,</span>
+<span class=""> 393                  taskId,</span>
+<span class=""> 394                  this.archive.worktreesRootDir(),</span>
+<span class=""> 395                  baselineSnapshot</span>
+<span class=""> 396                )</span>
+<span class=""> 397              : repoRoot;</span>
+<span class=""> 398  </span>
+<span class=""> 399          if (pinned &amp;&amp; workspaceMode === 'worktree') {</span>
+<span class=""> 400            const actual = captureWorkspaceSnapshot(execWs);</span>
+<span class=""> 401            checkRunInputs(inputs, actual.tree_oid, 0);</span>
+<span class=""> 402            baselineSnapshot = actual;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、1 / 16、2 / 12</small></template>
+<template id="s36"><p class="sub">src/session/session-manager.ts:805–811 · 两轮可见 4/7 行 · 其中对照轮 2 行</p><pre><span class=""> 805      const decision = await withDirectoryLockAsync(this.archive.globalLockDir(), async () =&gt; {</span>
+<span class="absent"> 806        // A snapshot delegate can target the execution directory of an idle managed worktree.</span>
+<span class=""> 807        await this.ensureWorkspaceAvailableForWrite(task.execution_workspace, params.taskId);</span>
+<span class="absent"> 808        const preRunSnap = captureWorkspaceSnapshot(task.execution_workspace);</span>
+<span class="absent"> 809        let ledgerSoFar;</span>
+<span class=""> 810        try {</span>
+<span class=""> 811          ledgerSoFar = computeTreeDiff(task.execution_workspace, task.baseline_snapshot.tree_oid, preRunSnap.tree_oid);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、2 / 12</small></template>
+<template id="s37"><p class="sub">src/evidence/git-snapshot.ts:38–50 · 两轮可见 13/13 行 · 其中对照轮 0 行</p><pre><span class="">  38  export function runGitSync(</span>
+<span class="">  39    cwd: string,</span>
+<span class="">  40    args: string[],</span>
+<span class="">  41    extraEnv?: Record&lt;string, string&gt;,</span>
+<span class="">  42    timeoutMs = 30000</span>
+<span class="">  43  ): GitExecResult {</span>
+<span class="">  44    const res = spawnSync('git', ['-c', 'core.quotePath=false', ...args], {</span>
+<span class="">  45      cwd,</span>
+<span class="">  46      env: buildCleanGitEnv(extraEnv),</span>
+<span class="">  47      encoding: 'utf8',</span>
+<span class="">  48      maxBuffer: 64 * 1024 * 1024,</span>
+<span class="">  49      timeout: timeoutMs,</span>
+<span class="">  50      windowsHide: true,</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 12、1 / 14</small></template>
+<template id="s38"><p class="sub">src/observability/archive-store.ts:339–342 · 两轮可见 1/4 行 · 其中对照轮 0 行</p><pre><span class=""> 339    private registerRecallEntry(entry: RecallIndexEntry): void {</span>
+<span class="absent"> 340      const entryFile = path.join(this.recallRegistryDir(), `${entry.recall_id}.json`);</span>
+<span class="absent"> 341      writeAtomicJson(entryFile, entry);</span>
+<span class="absent"> 342    }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 25</small></template>
+<template id="s39"><p class="sub">src/observability/archive-store.ts:437–475 · 两轮可见 15/38 行 · 其中对照轮 0 行</p><pre><span class=""> 437      // 2. Register core Recall IDs bound to (taskId, revision)</span>
+<span class=""> 438      const diffRecallId = `rc_${taskId}_r${revision}_diff`;</span>
+<span class=""> 439      const ledgerRecallId = `rc_${taskId}_r${revision}_ledger`;</span>
+<span class=""> 440      const logsRecallId = `rc_${taskId}_r${revision}_logs`;</span>
+<span class=""> 441      const traceRecallId = `rc_${taskId}_r${revision}_trace`;</span>
+<span class=""> 442  </span>
+<span class=""> 443      this.registerRecallEntry({</span>
+<span class=""> 444        recall_id: diffRecallId,</span>
+<span class=""> 445        task_id: taskId,</span>
+<span class="absent"> 446        revision,</span>
+<span class="absent"> 447        kind: 'diff',</span>
+<span class=""> 448        file_path_rel: path.relative(this.dataDir, deltaFile),</span>
+<span class="absent"> 449        byte_length: Buffer.byteLength(deltaPatch, 'utf8'),</span>
+<span class="absent"> 450        created_at: now,</span>
+<span class="absent"> 451      });</span>
+<span class=""> 452      this.registerRecallEntry({</span>
+<span class="absent"> 453        recall_id: ledgerRecallId,</span>
+<span class="absent"> 454        task_id: taskId,</span>
+<span class="absent"> 455        revision,</span>
+<span class="absent"> 456        kind: 'ledger_diff',</span>
+<span class=""> 457        file_path_rel: path.relative(this.dataDir, ledgerFile),</span>
+<span class="absent"> 458        byte_length: Buffer.byteLength(ledgerPatch, 'utf8'),</span>
+<span class="absent"> 459        created_at: now,</span>
+<span class="absent"> 460      });</span>
+<span class=""> 461      this.registerRecallEntry({</span>
+<span class="absent"> 462        recall_id: logsRecallId,</span>
+<span class="absent"> 463        task_id: taskId,</span>
+<span class="absent"> 464        revision,</span>
+<span class="absent"> 465        kind: 'logs',</span>
+<span class=""> 466        file_path_rel: path.relative(this.dataDir, logsFile),</span>
+<span class="absent"> 467        byte_length: Buffer.byteLength(cleanLogs, 'utf8'),</span>
+<span class="absent"> 468        created_at: now,</span>
+<span class="absent"> 469      });</span>
+<span class=""> 470      this.registerRecallEntry({</span>
+<span class="absent"> 471        recall_id: traceRecallId,</span>
+<span class="absent"> 472        task_id: taskId,</span>
+<span class="absent"> 473        revision,</span>
+<span class="absent"> 474        kind: 'raw_trace',</span>
+<span class=""> 475        file_path_rel: path.relative(this.dataDir, traceSnapFile),</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、1 / 25、1 / 18</small></template>
+<template id="s40"><p class="sub">src/observability/archive-store.ts:601–613 · 两轮可见 2/13 行 · 其中对照轮 0 行</p><pre><span class="absent"> 601      const reportJsonText = `${JSON.stringify(reportPayload, null, 2)}\n`;</span>
+<span class="absent"> 602      const reportFile = path.join(revDir, 'report.json');</span>
+<span class="absent"> 603      writeAtomicText(reportFile, reportJsonText);</span>
+<span class="absent"> 604      const reportRecallId = `rc_${taskId}_r${revision}_report`;</span>
+<span class=""> 605      this.registerRecallEntry({</span>
+<span class="absent"> 606        recall_id: reportRecallId,</span>
+<span class="absent"> 607        task_id: taskId,</span>
+<span class="absent"> 608        revision,</span>
+<span class="absent"> 609        kind: 'report',</span>
+<span class=""> 610        file_path_rel: path.relative(this.dataDir, reportFile),</span>
+<span class="absent"> 611        byte_length: Buffer.byteLength(reportJsonText, 'utf8'),</span>
+<span class="absent"> 612        created_at: now,</span>
+<span class="absent"> 613      });</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 25、1 / 18</small></template>
+<template id="s41"><p class="sub">src/observability/archive-store.ts:641–642 · 两轮可见 2/2 行 · 其中对照轮 0 行</p><pre><span class=""> 641      // Publish meta.json last so revision becomes visible only once all immutable artifacts exist</span>
+<span class=""> 642      writeAtomicJson(this.revisionMetaFile(taskId, revision), fullMeta);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21</small></template>
+<template id="s42"><p class="sub">src/observability/archive-store.ts:794–824 · 两轮可见 29/29 行 · 其中对照轮 0 行</p><pre><span class=""> 794    paginateRecall(recallId: string, cursor?: string, maxContentBytes = 6144): PaginatedRecallSlice {</span>
+<span class=""> 795      if (!/^[A-Za-z0-9_-]{4,128}$/.test(recallId)) {</span>
+<span class=""> 796        throw new Error(`Invalid recall_id format: &quot;${recallId}&quot;.`);</span>
+<span class=""> 797      }</span>
+<span class=""> 798      const regFile = path.join(this.recallRegistryDir(), `${recallId}.json`);</span>
+<span class=""> 799      if (!fs.existsSync(regFile)) {</span>
+<span class=""> 800        throw new Error(`Unknown recall_id: &quot;${recallId}&quot;.`);</span>
+<span class=""> 801      }</span>
+<span class=""> 802      const entry = readJsonWithRetry&lt;RecallIndexEntry&gt;(regFile);</span>
+<span class=""> 803      const absPath = path.resolve(this.dataDir, entry.file_path_rel);</span>
+<span class=""> 804      const relCheck = path.relative(this.dataDir, absPath);</span>
+<span class=""> 805      if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {</span>
+<span class=""> 806        throw new Error(`Security violation: recall artifact outside data directory.`);</span>
+<span class=""> 807      }</span>
+<span class=""> 808      const legacy = this.legacyFileRange(absPath, entry);</span>
+<span class=""> 809      if (!legacy &amp;&amp; !fs.existsSync(absPath)) {</span>
+<span class=""> 810        throw new Error(`Recall artifact missing on disk for &quot;${recallId}&quot;.`);</span>
+<span class=""> 811      }</span>
+<span class=""> 812  </span>
+<span class=""> 813      let startOffset = 0;</span>
+<span class=""> 814      if (cursor &amp;&amp; cursor.trim() !== '' &amp;&amp; cursor !== '0') {</span>
+<span class=""> 815        const m = /^(?:offset:)?(\d+)$/.exec(cursor.trim());</span>
+<span class=""> 816        if (!m) {</span>
+<span class=""> 817          throw new Error(`Invalid pagination cursor &quot;${cursor}&quot;. Expected &quot;offset:&lt;bytes&gt;&quot;.`);</span>
+<span class=""> 818        }</span>
+<span class=""> 819        startOffset = Number(m[1]);</span>
+<span class=""> 820        if (!Number.isSafeInteger(startOffset)) throw new Error('Invalid pagination cursor offset.');</span>
+<span class=""> 821      }</span>
+<span class=""> 822  </span>
+<span class=""> 823      const safeBudget = Math.max(32, Math.min(Math.floor(maxContentBytes), 28 * 1024));</span>
+<span class=""> 824      const fd = fs.openSync(legacy?.file ?? absPath, 'r');</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 14、1 / 21、1 / 18</small></template>
+<template id="s43"><p class="sub">src/session/run-finalizer.ts:587–605 · 两轮可见 19/19 行 · 其中对照轮 0 行</p><pre><span class=""> 587    let publishedRevision = 0;</span>
+<span class=""> 588    mutateTaskRecord(archive, taskId, (task) =&gt; {</span>
+<span class=""> 589      const run = task.runs.find((r) =&gt; r.run_id === runId);</span>
+<span class=""> 590      if (!run) throw new Error(`Missing run ${taskId}/${runId}.`);</span>
+<span class=""> 591      if (run.published_revision !== null) {</span>
+<span class=""> 592        publishedRevision = run.published_revision;</span>
+<span class=""> 593        return;</span>
+<span class=""> 594      }</span>
+<span class=""> 595      if (task.active_run_id !== runId) throw new Error(`Stale worker for ${taskId}/${runId}.`);</span>
+<span class=""> 596      const nextRev = task.current_revision + 1;</span>
+<span class=""> 597      const exists = fs.existsSync(archive.revisionMetaFile(taskId, nextRev));</span>
+<span class=""> 598      const published = exists || !publish</span>
+<span class=""> 599        ? archive.readRevisionMetadata(taskId, nextRev)</span>
+<span class=""> 600        : publish(task, run, nextRev);</span>
+<span class=""> 601      if (published.task_id !== taskId || published.run_id !== runId || published.revision !== nextRev) {</span>
+<span class=""> 602        throw new Error(`Revision ${nextRev} does not belong to ${taskId}/${runId}.`);</span>
+<span class=""> 603      }</span>
+<span class=""> 604      publishedRevision = nextRev;</span>
+<span class=""> 605      const effectiveExecutionStatus = published.execution_status;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、1 / 10</small></template>
+<template id="s44"><p class="sub">ui/main.ts:25–27 · 两轮可见 2/3 行 · 其中对照轮 0 行</p><pre><span class="absent">  25  function schedulePoll() {</span>
+<span class="">  26    clearTimeout(pollTimer);</span>
+<span class="">  27    if (state.connected) pollTimer = setTimeout(poll, state.board?.summary.running_tasks ? 1000 : 4500);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21</small></template>
+<template id="s45"><p class="sub">ui/main.ts:68–95 · 两轮可见 2/28 行 · 其中对照轮 0 行</p><pre><span class="">  68  async function poll() {</span>
+<span class="absent">  69    if (!state.connected) return;</span>
+<span class="">  70    clearTimeout(pollTimer);</span>
+<span class="absent">  71    const current = ++sequence;</span>
+<span class="absent">  72    if (document.hidden) { schedulePoll(); return; }</span>
+<span class="absent">  73    const version = prefVersion;</span>
+<span class="absent">  74    const clean = writes === 0;</span>
+<span class="absent">  75    const task = state.selectedTaskId;</span>
+<span class="absent">  76    const run = task &amp;&amp; state.selectedRunByTask.get(task);</span>
+<span class="absent">  77    const detail = detailVisible();</span>
+<span class="absent">  78    const args = {</span>
+<span class="absent">  79      include_board: true, include_detail: detail, ...(task &amp;&amp; { task_id: task }), ...(detail &amp;&amp; run &amp;&amp; { run_id: run }),</span>
+<span class="absent">  80    };</span>
+<span class="absent">  81    try {</span>
+<span class="absent">  82      let result: ToolResult | null = null;</span>
+<span class="absent">  83      try {</span>
+<span class="absent">  84        result = await callTool('passbox_ui_snapshot', {</span>
+<span class="absent">  85          ...args, ...(state.filter !== 'all' &amp;&amp; { filter: state.filter }),</span>
+<span class="absent">  86          ...(state.query &amp;&amp; { query: state.query }), ...(state.goal &amp;&amp; { goal_id: state.goal }),</span>
+<span class="absent">  87          ...(state.offset !== undefined &amp;&amp; { offset: state.offset }),</span>
+<span class="absent">  88        });</span>
+<span class="absent">  89      } catch {</span>
+<span class="absent">  90        result = null;</span>
+<span class="absent">  91      }</span>
+<span class="absent">  92      if (current !== sequence) return;</span>
+<span class="absent">  93      if ((!result || result.isError) &amp;&amp; !state.query &amp;&amp; !state.goal &amp;&amp; (task || !state.offset)) {</span>
+<span class="absent">  94        try {</span>
+<span class="absent">  95          result = await callTool('passbox_status', args);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21</small></template>
+<template id="s46"><p class="sub">src/session/session-manager.ts:218–223 · 两轮可见 5/5 行 · 其中对照轮 0 行</p><pre><span class=""> 218      await withRunLease(runDir, () =&gt; this.recoverRun(taskId, activeRun.run_id));</span>
+<span class=""> 219      const latest = readTaskRecordLocked(this.archive, taskId);</span>
+<span class=""> 220      return { task: latest, activeRun: latest.runs.find(r =&gt; r.run_id === latest.active_run_id) ?? null };</span>
+<span class=""> 221    }</span>
+<span class=""> 222  </span>
+<span class=""> 223    private async recoverRun(taskId: string, runId: string): Promise&lt;void&gt; {</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、1 / 16</small></template>
+<template id="s47"><p class="sub">src/session/board-snapshot.ts:118–138 · 两轮可见 21/21 行 · 其中对照轮 0 行</p><pre><span class=""> 118    // still goes through reconciliation on every poll, even if its stamp is stable.</span>
+<span class=""> 119    private async loadTasks(): Promise&lt;Map&lt;string, LoadedTask&gt;&gt; {</span>
+<span class=""> 120      const loaded = new Map&lt;string, LoadedTask&gt;();</span>
+<span class=""> 121      for (const id of this.archive.listTaskIds()) {</span>
+<span class=""> 122        try {</span>
+<span class=""> 123          const stat = fs.statSync(this.archive.taskStateFile(id), { bigint: true });</span>
+<span class=""> 124          const stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}`;</span>
+<span class=""> 125          const cached = this.states.get(id);</span>
+<span class=""> 126          const task = cached?.stamp === stamp ? cached.task : readTaskRecordLocked(this.archive, id);</span>
+<span class=""> 127          if (cached?.stamp !== stamp) this.states.set(id, { stamp, task });</span>
+<span class=""> 128          loaded.set(id, task.state === 'running' ? await this.reconcile(id) : { task, activeRun: null });</span>
+<span class=""> 129        } catch { /* A task can be removed or still be initializing. */ }</span>
+<span class=""> 130      }</span>
+<span class=""> 131      for (const id of this.states.keys()) {</span>
+<span class=""> 132        if (loaded.has(id)) continue;</span>
+<span class=""> 133        this.states.delete(id);</span>
+<span class=""> 134        for (const key of this.revisionMetrics.keys()) {</span>
+<span class=""> 135          if (key.startsWith(id + '/')) this.revisionMetrics.delete(key);</span>
+<span class=""> 136        }</span>
+<span class=""> 137      }</span>
+<span class=""> 138      return loaded;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 23、1 / 18</small></template>
+<template id="s48"><p class="sub">src/session/board-snapshot.ts:186–221 · 两轮可见 36/36 行 · 其中对照轮 0 行</p><pre><span class=""> 186      let latestTask: PassboxBoardSnapshot['summary']['latest_task'];</span>
+<span class=""> 187      for (const { task, activeRun } of loaded) {</span>
+<span class=""> 188        const id = task.task_id;</span>
+<span class=""> 189        const latest = activeRun ?? task.runs.at(-1);</span>
+<span class=""> 190        // The first visible task is prioritized by activity, not by update time.</span>
+<span class=""> 191        const updated = Date.parse(task.updated_at);</span>
+<span class=""> 192        if (updated &gt; lastUpdate) {</span>
+<span class=""> 193          lastUpdate = updated;</span>
+<span class=""> 194          latestTask = { task_id: id, state: task.state, current_revision: task.current_revision,</span>
+<span class=""> 195            executor: { phase: latest?.phase ?? (task.state === 'idle' ? 'completed' : 'starting') } };</span>
+<span class=""> 196        }</span>
+<span class=""> 197        for (const caller of [...(task.caller_measurements ?? []), task.caller?.usage]) {</span>
+<span class=""> 198          if (!caller?.measurement_id || !caller.source) continue;</span>
+<span class=""> 199          const key = JSON.stringify([caller.source, caller.measurement_id]);</span>
+<span class=""> 200          if (!callerUsage.has(key)) callerUsage.set(key, caller.tokens);</span>
+<span class=""> 201        }</span>
+<span class=""> 202        if (task.state === 'running') totals.running_tasks++;</span>
+<span class=""> 203        else if (latest &amp;&amp; latest.status !== 'succeeded') {</span>
+<span class=""> 204          totals.failed_or_interrupted_tasks++;</span>
+<span class=""> 205          attention.add(id);</span>
+<span class=""> 206        }</span>
+<span class=""> 207        if (task.queue_blocked_reason || latest?.recovery_reason ||</span>
+<span class=""> 208            (latest &amp;&amp; describeInputs(task, latest, lookup, revision).some(input =&gt;</span>
+<span class=""> 209              input.match !== 'same' || (input.report_match !== undefined &amp;&amp; input.report_match !== 'same')))) {</span>
+<span class=""> 210          attention.add(id);</span>
+<span class=""> 211        }</span>
+<span class=""> 212        // For global counters, project just the appended telemetry records.</span>
+<span class=""> 213        // Expand a full timeline only for the requested task and run below.</span>
+<span class=""> 214        const live = activeRun &amp;&amp; this.telemetry.read(this.archive.runPaths(id, activeRun.run_id).rawTraceFile);</span>
+<span class=""> 215        if (live) activeAgents.set(id, live.active_subagents);</span>
+<span class=""> 216        const runs = measureRunUsage(task.runs, run =&gt; {</span>
+<span class=""> 217          const metrics = run.published_revision ? this.metrics(task, run.published_revision, revision) : undefined;</span>
+<span class=""> 218          if (run === latest &amp;&amp; run.status !== 'running' &amp;&amp; (!metrics || metrics.needsAttention)) attention.add(id);</span>
+<span class=""> 219          totals.total_duration_ms += runDuration(run, metrics?.duration_ms, now) ?? 0;</span>
+<span class=""> 220          return metrics?.usage ?? (run === activeRun ? live?.usage : undefined);</span>
+<span class=""> 221        });</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 23、1 / 18</small></template>
+<template id="s49"><p class="sub">src/session/board-snapshot.ts:234–244 · 两轮可见 11/11 行 · 其中对照轮 11 行</p><pre><span class=""> 234      const filter = options.filter ?? 'all';</span>
+<span class=""> 235      const query = options.query?.trim().toLowerCase() ?? '';</span>
+<span class=""> 236      const goal = options.goalId ? loaded.filter(({ task }) =&gt; (task.goal_id ?? task.task_id) === options.goalId) : undefined;</span>
+<span class=""> 237      const matches = (goal ?? loaded).filter(({ task }) =&gt;</span>
+<span class=""> 238        (filter === 'all' || (filter === 'running' ? task.state === 'running' : attention.has(task.task_id))) &amp;&amp;</span>
+<span class=""> 239        matchesQuery(task, query));</span>
+<span class=""> 240      const limit = Math.max(1, Math.min(Math.floor(options.limit ?? 20), 50));</span>
+<span class=""> 241      // A direct deep link opens its containing page. An explicit page always wins.</span>
+<span class=""> 242      const focus = matches.findIndex(({ task }) =&gt; task.task_id === options.focusTaskId);</span>
+<span class=""> 243      const offset = Math.max(0, Math.floor(options.offset ?? Math.floor(focus / limit) * limit));</span>
+<span class=""> 244      const selected = matches.slice(offset, offset + limit);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 14、2 / 12</small></template>
+<template id="s50"><p class="sub">src/firewall/evidence-firewall.ts:10–15 · 两轮可见 1/6 行 · 其中对照轮 0 行</p><pre><span class="absent">  10  import { classifyExitReason, resolveEffectiveCodexModel } from '../adapters/index.js';</span>
+<span class="absent">  11  import { computeTreeDiff, splitUnifiedDiffByFile } from '../evidence/diff-analyzer.js';</span>
+<span class="absent">  12  import type { ArchiveStore, PaginatedRecallSlice } from '../observability/archive-store.js';</span>
+<span class="absent">  13  import { readJsonWithRetry } from '../observability/fs-atomic.js';</span>
+<span class="absent">  14  import { describeInputs } from '../handoffs.js';</span>
+<span class="">  15  import { redactArgv, redactSensitiveText } from '../observability/redact.js';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 14、1 / 23</small></template>
+<template id="s51"><p class="sub">src/firewall/evidence-firewall.ts:763–785 · 两轮可见 23/23 行 · 其中对照轮 23 行</p><pre><span class=""> 763      } else {</span>
+<span class=""> 764        // Multi-revision jump (e.g., r1 -&gt; r3)</span>
+<span class=""> 765        const sinceMeta = this.archive.readRevisionMetadata(task.task_id, effectiveSince);</span>
+<span class=""> 766        try {</span>
+<span class=""> 767          const rangeDiff = computeTreeDiff(</span>
+<span class=""> 768            task.execution_workspace,</span>
+<span class=""> 769            sinceMeta.final_tree_oid,</span>
+<span class=""> 770            latestMeta.final_tree_oid</span>
+<span class=""> 771          );</span>
+<span class=""> 772          const rangeRecall = this.archive.ensureRangeDiffRecall({</span>
+<span class=""> 773            taskId: task.task_id,</span>
+<span class=""> 774            fromRevision: effectiveSince,</span>
+<span class=""> 775            toRevision: task.current_revision,</span>
+<span class=""> 776            fullPatch: rangeDiff.fullPatch,</span>
+<span class=""> 777            perFilePatches: rangeDiff.perFilePatches,</span>
+<span class=""> 778          });</span>
+<span class=""> 779          extraRecallIds.range_diff = rangeRecall.rangeDiffRecallId;</span>
+<span class=""> 780          deltaFiles = rangeDiff.files.map((f) =&gt; {</span>
+<span class=""> 781            const fileRecallId = rangeRecall.fileRecallIds.get(f.path);</span>
+<span class=""> 782            return fileRecallId ? { ...f, recall_id: fileRecallId } : f;</span>
+<span class=""> 783          });</span>
+<span class=""> 784          deltaTotals = rangeDiff.totals;</span>
+<span class=""> 785          rawPreviewSource = rangeDiff.previewEligiblePatch;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12</small></template>
+<template id="s52"><p class="sub">src/observability/archive-store.ts:12–16 · 两轮可见 5/5 行 · 其中对照轮 5 行</p><pre><span class="">  12  import { DEFAULT_UI_PREFS, UI_PREF_VALUES } from '../types.js';</span>
+<span class="">  13  import { readJsonWithRetry, withDirectoryLock, writeAtomicJson, writeAtomicText } from './fs-atomic.js';</span>
+<span class="">  14  import { redactSensitiveText } from './redact.js';</span>
+<span class="">  15  import { sanitizeActivityItem } from '../firewall/budgets.js';</span>
+<span class="">  16  import { splitUnifiedDiffByFile } from '../evidence/diff-analyzer.js';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 14、1 / 21</small></template>
+<template id="s53"><p class="sub">src/observability/archive-store.ts:646–706 · 两轮可见 8/57 行 · 其中对照轮 1 行</p><pre><span class=""> 646    ensureRangeDiffRecall(params: {</span>
+<span class=""> 647      taskId: string;</span>
+<span class=""> 648      fromRevision: number;</span>
+<span class=""> 649      toRevision: number;</span>
+<span class="absent"> 650      fullPatch: string;</span>
+<span class="absent"> 651      perFilePatches: Map&lt;string, string&gt;;</span>
+<span class="absent"> 652    }): { rangeDiffRecallId: string; fileRecallIds: Map&lt;string, string&gt; } {</span>
+<span class="absent"> 653      const { taskId, fromRevision, toRevision, fullPatch, perFilePatches } = params;</span>
+<span class="absent"> 654      const rangeDiffRecallId = `rc_${taskId}_r${fromRevision}_to_r${toRevision}_diff`;</span>
+<span class="absent"> 655      const fileRecallIds = new Map&lt;string, string&gt;();</span>
+<span class="absent"> 656      for (const targetPath of perFilePatches.keys()) {</span>
+<span class="absent"> 657        fileRecallIds.set(</span>
+<span class="absent"> 658          targetPath,</span>
+<span class="absent"> 659          this.makeRangeFileRecallId(taskId, fromRevision, toRevision, targetPath)</span>
+<span class="absent"> 660        );</span>
+<span class="absent"> 661      }</span>
+<span class=""> 662  </span>
+<span class="absent"> 663      const rangeRegFile = path.join(this.recallRegistryDir(), `${rangeDiffRecallId}.json`);</span>
+<span class="absent"> 664      const allFilesRegistered = Array.from(fileRecallIds.values()).every((id) =&gt;</span>
+<span class="absent"> 665        fs.existsSync(path.join(this.recallRegistryDir(), `${id}.json`))</span>
+<span class="absent"> 666      );</span>
+<span class="absent"> 667      if (fs.existsSync(rangeRegFile) &amp;&amp; allFilesRegistered) {</span>
+<span class="absent"> 668        return { rangeDiffRecallId, fileRecallIds };</span>
+<span class="absent"> 669      }</span>
+<span class=""> 670  </span>
+<span class="absent"> 671      const now = new Date().toISOString();</span>
+<span class="absent"> 672      const rangeDir = path.join(</span>
+<span class="absent"> 673        this.taskDir(taskId),</span>
+<span class="absent"> 674        'ranges',</span>
+<span class="absent"> 675        `r${fromRevision}-to-r${toRevision}`</span>
+<span class="absent"> 676      );</span>
+<span class="absent"> 677      const rangeFilesDir = path.join(rangeDir, 'files');</span>
+<span class="absent"> 678      fs.mkdirSync(rangeFilesDir, { recursive: true });</span>
+<span class=""> 679  </span>
+<span class="absent"> 680      const rangeDiffFile = path.join(rangeDir, 'range.diff');</span>
+<span class="absent"> 681      writeAtomicText(rangeDiffFile, fullPatch);</span>
+<span class=""> 682      this.registerRecallEntry({</span>
+<span class="absent"> 683        recall_id: rangeDiffRecallId,</span>
+<span class="absent"> 684        task_id: taskId,</span>
+<span class="absent"> 685        revision: toRevision,</span>
+<span class="absent"> 686        kind: 'range_diff',</span>
+<span class=""> 687        file_path_rel: path.relative(this.dataDir, rangeDiffFile),</span>
+<span class="absent"> 688        byte_length: Buffer.byteLength(fullPatch, 'utf8'),</span>
+<span class="absent"> 689        created_at: now,</span>
+<span class="absent"> 690      });</span>
+<span class=""> 691  </span>
+<span class="absent"> 692      for (const [targetPath, patchText] of perFilePatches.entries()) {</span>
+<span class="absent"> 693        const fileHash = shortHash(targetPath, 8);</span>
+<span class="absent"> 694        const fileDiffPath = path.join(rangeFilesDir, `${fileHash}.diff`);</span>
+<span class="absent"> 695        writeAtomicText(fileDiffPath, patchText);</span>
+<span class="absent"> 696        const id = fileRecallIds.get(targetPath)!;</span>
+<span class=""> 697        this.registerRecallEntry({</span>
+<span class="absent"> 698          recall_id: id,</span>
+<span class="absent"> 699          task_id: taskId,</span>
+<span class="absent"> 700          revision: toRevision,</span>
+<span class="absent"> 701          kind: 'file_diff',</span>
+<span class="absent"> 702          patch_format: 'verbatim',</span>
+<span class="absent"> 703          target_path: targetPath,</span>
+<span class=""> 704          file_path_rel: path.relative(this.dataDir, fileDiffPath),</span>
+<span class="absent"> 705          byte_length: Buffer.byteLength(patchText, 'utf8'),</span>
+<span class="absent"> 706          created_at: now,</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21、2 / 12、1 / 25、1 / 18</small></template>
+<template id="s54"><p class="sub">src/firewall/budgets.ts:1–3 · 两轮可见 3/3 行 · 其中对照轮 3 行</p><pre><span class="">   1  import { AsyncLocalStorage } from 'node:async_hooks';</span>
+<span class="">   2  import type { BudgetOptions, QueuedSteerPreview, RunActivityItem, RunActivityKind, RunActivityStatus, TaskRecord } from '../types.js';</span>
+<span class="">   3  import { redactSensitiveText } from '../observability/redact.js';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 14</small></template>
+<template id="s55"><p class="sub">src/evidence/verifier.ts:5–8 · 两轮可见 4/4 行 · 其中对照轮 4 行</p><pre><span class="">   5  import type { VerificationStatus, VerifyCommandResult, VerifyCommandSpec } from '../types.js';</span>
+<span class="">   6  import { terminateProcessTree } from '../adapters/process-tree.js';</span>
+<span class="">   7  import { buildCleanGitEnv } from './git-snapshot.js';</span>
+<span class="">   8  import { redactArgv, redactSensitiveText } from '../observability/redact.js';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 14</small></template>
+<template id="s56"><p class="sub">src/adapters/codex-adapter.ts:17–20 · 两轮可见 4/4 行 · 其中对照轮 4 行</p><pre><span class="">  17  import { writeAtomicJson, writeAtomicText } from '../observability/fs-atomic.js';</span>
+<span class="">  18  import { redactSensitiveText } from '../observability/redact.js';</span>
+<span class="">  19  import { sanitizeActivityItem } from '../firewall/budgets.js';</span>
+<span class="">  20  import { buildCodexSpawnCommand, resolveCodexBinary } from './codex-binary.js';</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 14</small></template>
+<template id="s57"><p class="sub">src/interface/mcp-server.ts:55–65 · 两轮可见 11/11 行 · 其中对照轮 0 行</p><pre><span class="">  55    // Handle notifications (no `id` property)</span>
+<span class="">  56    if (!Object.prototype.hasOwnProperty.call(msg, 'id') || msg.id === undefined) {</span>
+<span class="">  57      if (msg.method === 'notifications/initialized') recordHandshake('initialized');</span>
+<span class="">  58      if (msg.method === 'notifications/cancelled') {</span>
+<span class="">  59        const reqId = msg.params?.requestId as string | number | undefined;</span>
+<span class="">  60        if (reqId !== undefined) {</span>
+<span class="">  61          const ctrl = inFlightControllers.get(reqId);</span>
+<span class="">  62          ctrl?.abort();</span>
+<span class="">  63        }</span>
+<span class="">  64      }</span>
+<span class="">  65      return;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16、1 / 14</small></template>
+<template id="s58"><p class="sub">src/session/session-manager.ts:595–605 · 两轮可见 11/11 行 · 其中对照轮 11 行</p><pre><span class=""> 595          settled = true;</span>
+<span class=""> 596          if (watcher) {</span>
+<span class=""> 597            try {</span>
+<span class=""> 598              watcher.close();</span>
+<span class=""> 599            } catch {}</span>
+<span class=""> 600          }</span>
+<span class=""> 601          if (pollTimer) clearInterval(pollTimer);</span>
+<span class=""> 602          if (progressTimer) clearInterval(progressTimer);</span>
+<span class=""> 603          if (deadlineTimer) clearTimeout(deadlineTimer);</span>
+<span class=""> 604          params.signal?.removeEventListener('abort', finish);</span>
+<span class=""> 605          resolve();</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10</small></template>
+<template id="s59"><p class="sub">src/session/session-manager.ts:657–659 · 两轮可见 3/3 行 · 其中对照轮 3 行</p><pre><span class=""> 657        deadlineTimer = setTimeout(finish, Math.max(10, deadline - Date.now()));</span>
+<span class=""> 658        params.signal?.addEventListener('abort', finish, { once: true });</span>
+<span class=""> 659        if (params.signal?.aborted) finish();</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10</small></template>
+<template id="s60"><p class="sub">src/session/session-manager.ts:949–974 · 两轮可见 25/25 行 · 其中对照轮 25 行</p><pre><span class=""> 949    async cancel(taskId: string, expectedRunId?: string | null): Promise&lt;Record&lt;string, unknown&gt;&gt; {</span>
+<span class=""> 950      return this.stopRun(taskId, expectedRunId);</span>
+<span class=""> 951    }</span>
+<span class=""> 952  </span>
+<span class=""> 953    private async stopRun(taskId: string, expectedRunId?: string | null,</span>
+<span class=""> 954      beforeCancel?: (task: TaskRecord) =&gt; void): Promise&lt;Record&lt;string, unknown&gt;&gt; {</span>
+<span class=""> 955      if (!/^[A-Za-z0-9_-]{4,80}$/.test(taskId)) throw new Error(`Invalid task_id format: &quot;${taskId}&quot;.`);</span>
+<span class=""> 956      // Fence the current run and clear its queue *before* crash reconciliation can</span>
+<span class=""> 957      // dispatch another writer. Transport cancellation never calls this method.</span>
+<span class=""> 958      const initial = mutateTaskRecord(this.archive, taskId, task =&gt; {</span>
+<span class=""> 959        const run = task.runs.find(r =&gt; r.run_id === task.active_run_id);</span>
+<span class=""> 960        if (expectedRunId !== undefined &amp;&amp; expectedRunId !== task.active_run_id) {</span>
+<span class=""> 961          throw new Error('The active run changed. Refresh the task before canceling.');</span>
+<span class=""> 962        }</span>
+<span class=""> 963        if (task.state === 'running' &amp;&amp; !run) throw new Error(`Cannot confirm active writer for ${taskId}.`);</span>
+<span class=""> 964        beforeCancel?.(task);</span>
+<span class=""> 965        const discarded = task.queued_steers?.length ?? (task.queued_steer ? 1 : 0);</span>
+<span class=""> 966        task.queued_steer = null;</span>
+<span class=""> 967        task.queued_steers = [];</span>
+<span class=""> 968        delete task.queue_blocked_reason;</span>
+<span class=""> 969        if (run &amp;&amp; task.state === 'running') {</span>
+<span class=""> 970          run.cancel_requested_at ??= new Date().toISOString();</span>
+<span class=""> 971          writeAtomicText(this.archive.runPaths(taskId, run.run_id).cancelFlagFile, `${run.cancel_requested_at}\n`);</span>
+<span class=""> 972          return { activeRun: run, task, discarded };</span>
+<span class=""> 973        }</span>
+<span class=""> 974        return { activeRun: null, task, discarded };</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 14、1 / 10</small></template>
+<template id="s61"><p class="sub">src/session/session-manager.ts:1021–1043 · 两轮可见 21/21 行 · 其中对照轮 21 行</p><pre><span class="">1021      // Wait up to 10s for run-worker to capture evidence and publish the canceled revision cleanly</span>
+<span class="">1022      const waitDeadline = Date.now() + 10000;</span>
+<span class="">1023      while (Date.now() &lt; waitDeadline) {</span>
+<span class="">1024        const check = await this.getAndReconcileTask(taskId);</span>
+<span class="">1025        if (check.task.state === 'idle' || check.activeRun?.run_id !== runToCancel.run_id) {</span>
+<span class="">1026          return buildCancelResult(check.task);</span>
+<span class="">1027        }</span>
+<span class="">1028        if (check.activeRun.phase === 'awaiting_target_exit') {</span>
+<span class="">1029          const sent = await terminateRecordedProcess(check.activeRun.target_pid, check.activeRun.target_identity);</span>
+<span class="">1030          if (!sent) return buildCancelResult(check.task);</span>
+<span class="">1031        }</span>
+<span class="">1032        await new Promise((r) =&gt; setTimeout(r, 120));</span>
+<span class="">1033      }</span>
+<span class="">1034  </span>
+<span class="">1035      // Hard kill worker if still stuck past grace period, then reconcile evidence synchronously</span>
+<span class="">1036      const latestBeforeKill = readTaskRecordLocked(this.archive, taskId);</span>
+<span class="">1037      const stuckRun = latestBeforeKill.runs.find((r) =&gt; r.run_id === runToCancel.run_id);</span>
+<span class="">1038      if (stuckRun &amp;&amp; latestBeforeKill.active_run_id === stuckRun.run_id) {</span>
+<span class="">1039        await terminateRecordedProcess(stuckRun.target_pid, stuckRun.target_identity);</span>
+<span class="">1040        await terminateRecordedProcess(stuckRun.worker_pid, stuckRun.worker_identity);</span>
+<span class="">1041      }</span>
+<span class="">1042  </span>
+<span class="">1043      const finalCheck = await this.getAndReconcileTask(taskId);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 14、1 / 10</small></template>
+<template id="s62"><p class="sub">src/session/run-worker.ts:55–64 · 两轮可见 10/10 行 · 其中对照轮 0 行</p><pre><span class="">  55    const abortController = new AbortController();</span>
+<span class="">  56    const checkCancelFlag = () =&gt; {</span>
+<span class="">  57      if (fs.existsSync(runPaths.cancelFlagFile) &amp;&amp; !abortController.signal.aborted) {</span>
+<span class="">  58        abortController.abort();</span>
+<span class="">  59      }</span>
+<span class="">  60    };</span>
+<span class="">  61    const cancelPoll = setInterval(checkCancelFlag, 120);</span>
+<span class="">  62    const onSignal = () =&gt; abortController.abort();</span>
+<span class="">  63    process.on('SIGTERM', onSignal);</span>
+<span class="">  64    process.on('SIGINT', onSignal);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、1 / 10</small></template>
+<template id="s63"><p class="sub">src/adapters/process-tree.ts:103–114 · 两轮可见 12/12 行 · 其中对照轮 0 行</p><pre><span class=""> 103  // A persisted PID may have been recycled. Only the owner of a live ChildProcess</span>
+<span class=""> 104  // can use the raw-PID path without checking a captured creation time.</span>
+<span class=""> 105  export async function terminateRecordedProcess(</span>
+<span class=""> 106    pid: number | null,</span>
+<span class=""> 107    identity: ProcessIdentityRecord | null | undefined</span>
+<span class=""> 108  ): Promise&lt;boolean&gt; {</span>
+<span class=""> 109    if (!pid || pid === process.pid || identity?.pid !== pid || !identity.born || identity.born === 'unknown') {</span>
+<span class=""> 110      return false;</span>
+<span class=""> 111    }</span>
+<span class=""> 112    if (captureProcessIdentity(pid)?.born !== identity.born) return false;</span>
+<span class=""> 113    await terminateProcessTree(pid);</span>
+<span class=""> 114    return true;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 23</small></template>
+<template id="s64"><p class="sub">src/session/recovery.ts:13–29 · 两轮可见 16/16 行 · 其中对照轮 16 行</p><pre><span class="">  13  export async function withRunLease(runDir: string, work: () =&gt; Promise&lt;void&gt;): Promise&lt;void&gt; {</span>
+<span class="">  14    let acquired = false;</span>
+<span class="">  15    try {</span>
+<span class="">  16      await withDirectoryLockAsync(path.join(runDir, 'writer.lock'), async () =&gt; {</span>
+<span class="">  17        acquired = true;</span>
+<span class="">  18        await work();</span>
+<span class="">  19      }, 50);</span>
+<span class="">  20    } catch (error) {</span>
+<span class="">  21      if (acquired || !(error instanceof StateLockTimeout)) throw error;</span>
+<span class="">  22    }</span>
+<span class="">  23  }</span>
+<span class="">  24  </span>
+<span class="">  25  export function targetStillRunning(run: RunRecord): boolean {</span>
+<span class="">  26    if (!run.target_pid) return false;</span>
+<span class="">  27    const identity = run.target_identity?.pid === run.target_pid</span>
+<span class="">  28      ? run.target_identity : { pid: run.target_pid, born: 'unknown' };</span>
+<span class="">  29    return isProcessIdentityAlive(identity, true);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10、1 / 10、1 / 25</small></template>
+<template id="s65"><p class="sub">src/session/session-manager.ts:217–243 · 两轮可见 26/26 行 · 其中对照轮 0 行</p><pre><span class=""> 217      const { runDir } = this.archive.runPaths(taskId, activeRun.run_id);</span>
+<span class=""> 218      await withRunLease(runDir, () =&gt; this.recoverRun(taskId, activeRun.run_id));</span>
+<span class=""> 219      const latest = readTaskRecordLocked(this.archive, taskId);</span>
+<span class=""> 220      return { task: latest, activeRun: latest.runs.find(r =&gt; r.run_id === latest.active_run_id) ?? null };</span>
+<span class=""> 221    }</span>
+<span class=""> 222  </span>
+<span class=""> 223    private async recoverRun(taskId: string, runId: string): Promise&lt;void&gt; {</span>
+<span class=""> 224      // Re-read under the lease: a worker or another MCP server may have just committed.</span>
+<span class=""> 225      const task = readTaskRecordLocked(this.archive, taskId);</span>
+<span class=""> 226      const refreshedRun = task.runs.find(r =&gt; r.run_id === runId);</span>
+<span class=""> 227      if (task.active_run_id !== runId || !refreshedRun || refreshedRun.published_revision !== null) return;</span>
+<span class=""> 228      if (refreshedRun.worker_pid &amp;&amp; isProcessIdentityAlive(refreshedRun.worker_identity ??</span>
+<span class=""> 229          { pid: refreshedRun.worker_pid, born: 'unknown' }, true)) return;</span>
+<span class=""> 230      if (targetStillRunning(refreshedRun)) {</span>
+<span class=""> 231        if (!refreshedRun.recovery_reason) {</span>
+<span class=""> 232          mutateTaskRecord(this.archive, taskId, current =&gt; {</span>
+<span class=""> 233            const run = current.runs.find(r =&gt; r.run_id === runId);</span>
+<span class=""> 234            if (!run || current.active_run_id !== runId) return;</span>
+<span class=""> 235            run.phase = 'awaiting_target_exit';</span>
+<span class=""> 236            run.recovery_reason = 'Worker exited. Waiting for the writer to exit before releasing the workspace.';</span>
+<span class=""> 237            run.last_event = run.recovery_reason;</span>
+<span class=""> 238            run.last_event_at = new Date().toISOString();</span>
+<span class=""> 239          });</span>
+<span class=""> 240        }</span>
+<span class=""> 241        return;</span>
+<span class=""> 242      }</span>
+<span class=""> 243      const runPaths = this.archive.runPaths(taskId, runId);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 16、1 / 10、1 / 25</small></template>
+<template id="s66"><p class="sub">src/session/session-manager.ts:256–282 · 两轮可见 27/27 行 · 其中对照轮 27 行</p><pre><span class=""> 256      await finalizeRunAndPublishRevision({</span>
+<span class=""> 257        archive: this.archive,</span>
+<span class=""> 258        taskId,</span>
+<span class=""> 259        runId: refreshedRun.run_id,</span>
+<span class=""> 260        executionStatus: recStatus,</span>
+<span class=""> 261        reportedStatus: parsedReport.reportedStatus,</span>
+<span class=""> 262        review: parsedReport.report?.review,</span>
+<span class=""> 263        blockers: parsedReport.report?.blockers ?? [],</span>
+<span class=""> 264        counterEvidence: parsedReport.report?.counter_evidence ?? [],</span>
+<span class=""> 265        nativeEvents: [</span>
+<span class=""> 266          {</span>
+<span class=""> 267            source: 'native_harness_event',</span>
+<span class=""> 268            message: wasCanceled</span>
+<span class=""> 269              ? 'Execution terminated on cancellation.'</span>
+<span class=""> 270              : 'Worker process exited unexpectedly; recovered workspace evidence.',</span>
+<span class=""> 271          },</span>
+<span class=""> 272        ],</span>
+<span class=""> 273        exitCode: null,</span>
+<span class=""> 274        exitReason: classifyExitReason({</span>
+<span class=""> 275          executionStatus: recStatus,</span>
+<span class=""> 276          exitCode: null,</span>
+<span class=""> 277          workerCrashed: !wasCanceled,</span>
+<span class=""> 278        }),</span>
+<span class=""> 279        usage: null,</span>
+<span class=""> 280        stderrSummary,</span>
+<span class=""> 281        skipVerification: true,</span>
+<span class=""> 282        verificationSkipReason: 'recovery',</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、2 / 10、1 / 16</small></template>
+<template id="s67"><p class="sub">src/session/run-finalizer.ts:300–319 · 两轮可见 19/19 行 · 其中对照轮 0 行</p><pre><span class=""> 300    if (runSnapshot.published_revision !== null) {</span>
+<span class=""> 301      return { publishedRevision: runSnapshot.published_revision, spawnedQueuedRunSpec: null };</span>
+<span class=""> 302    }</span>
+<span class=""> 303  </span>
+<span class=""> 304    if (taskSnapshot.active_run_id !== runId) throw new Error(`Stale worker for ${taskId}/${runId}.`);</span>
+<span class=""> 305    // meta.json commits the revision. A crash before the task pointer was written must</span>
+<span class=""> 306    // never replay verification or replace the evidence already exposed by recall IDs.</span>
+<span class=""> 307    if (fs.existsSync(archive.revisionMetaFile(taskId, taskSnapshot.current_revision + 1))) {</span>
+<span class=""> 308      return commitRevision(params);</span>
+<span class=""> 309    }</span>
+<span class=""> 310    const runPaths = archive.runPaths(taskId, runId);</span>
+<span class=""> 311    const workspace = taskSnapshot.execution_workspace;</span>
+<span class=""> 312    if (targetStillRunning(runSnapshot)) throw new Error(`Writer still active for ${taskId}/${runId}.`);</span>
+<span class=""> 313    const evidenceErrors = new Set&lt;string&gt;();</span>
+<span class=""> 314    let checkpoint: ReturnType&lt;typeof readCheckpoint&gt;;</span>
+<span class=""> 315    try {</span>
+<span class=""> 316      checkpoint = readCheckpoint(runPaths.runDir);</span>
+<span class=""> 317      if (checkpoint) {</span>
+<span class=""> 318        params = { ...params, ...checkpoint.execution, skipVerification: true, verificationSkipReason: 'recovery' };</span>
+<span class=""> 319      }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、1 / 10、1 / 25</small></template>
+<template id="s68"><p class="sub">src/session/run-finalizer.ts:373–392 · 两轮可见 17/17 行 · 其中对照轮 12 行</p><pre><span class=""> 373    const shouldVerify =</span>
+<span class=""> 374      !evidenceErrors.size &amp;&amp;</span>
+<span class=""> 375      !params.skipVerification &amp;&amp;</span>
+<span class=""> 376      !verifyDisabled &amp;&amp;</span>
+<span class=""> 377      effectiveExecutionStatus !== 'canceled' &amp;&amp;</span>
+<span class=""> 378      !isCancelRequested() &amp;&amp;</span>
+<span class=""> 379      hasVerifyCommands;</span>
+<span class=""> 380  </span>
+<span class=""> 381    let verifyOutcome: Awaited&lt;ReturnType&lt;typeof runVerificationCommands&gt;&gt; = checkpoint?.verification ??</span>
+<span class=""> 382      { status: 'not_run', results: [], combinedLog: '', aborted: false, truncated: false };</span>
+<span class=""> 383    if (hasVerifyCommands &amp;&amp; !checkpoint?.verification &amp;&amp; params.verificationSkipReason === 'recovery') {</span>
+<span class=""> 384      effectiveNativeEvents.push({ source: 'native_harness_event',</span>
+<span class=""> 385        message: 'No complete verification result survived. Recovery did not execute verify_commands.' });</span>
+<span class=""> 386    }</span>
+<span class=""> 387  </span>
+<span class=""> 388    const recordActivity = (kind: RunActivityItem['kind'], label: string, status: RunActivityItem['status']) =&gt;</span>
+<span class=""> 389      archive.appendRunActivity(taskId, runId, { at: new Date().toISOString(), kind, label, status });</span>
+<span class=""> 390  </span>
+<span class=""> 391    if (shouldVerify) {</span>
+<span class=""> 392      saveCheckpoint(runPaths.runDir, params, execSnap);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 10、1 / 18、1 / 21</small></template>
+<template id="s69"><p class="sub">src/session/run-finalizer.ts:587–605 · 两轮可见 19/19 行 · 其中对照轮 0 行</p><pre><span class=""> 587    let publishedRevision = 0;</span>
+<span class=""> 588    mutateTaskRecord(archive, taskId, (task) =&gt; {</span>
+<span class=""> 589      const run = task.runs.find((r) =&gt; r.run_id === runId);</span>
+<span class=""> 590      if (!run) throw new Error(`Missing run ${taskId}/${runId}.`);</span>
+<span class=""> 591      if (run.published_revision !== null) {</span>
+<span class=""> 592        publishedRevision = run.published_revision;</span>
+<span class=""> 593        return;</span>
+<span class=""> 594      }</span>
+<span class=""> 595      if (task.active_run_id !== runId) throw new Error(`Stale worker for ${taskId}/${runId}.`);</span>
+<span class=""> 596      const nextRev = task.current_revision + 1;</span>
+<span class=""> 597      const exists = fs.existsSync(archive.revisionMetaFile(taskId, nextRev));</span>
+<span class=""> 598      const published = exists || !publish</span>
+<span class=""> 599        ? archive.readRevisionMetadata(taskId, nextRev)</span>
+<span class=""> 600        : publish(task, run, nextRev);</span>
+<span class=""> 601      if (published.task_id !== taskId || published.run_id !== runId || published.revision !== nextRev) {</span>
+<span class=""> 602        throw new Error(`Revision ${nextRev} does not belong to ${taskId}/${runId}.`);</span>
+<span class=""> 603      }</span>
+<span class=""> 604      publishedRevision = nextRev;</span>
+<span class=""> 605      const effectiveExecutionStatus = published.execution_status;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 18、1 / 10</small></template>
+<template id="s70"><p class="sub">src/observability/archive-store.ts:641–642 · 两轮可见 2/2 行 · 其中对照轮 0 行</p><pre><span class=""> 641      // Publish meta.json last so revision becomes visible only once all immutable artifacts exist</span>
+<span class=""> 642      writeAtomicJson(this.revisionMetaFile(taskId, revision), fullMeta);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 21</small></template>
+<template id="s71"><p class="sub">src/evidence/git-snapshot.ts:93–164 · 两轮可见 65/65 行 · 其中对照轮 0 行</p><pre><span class="">  93   * Captures a full tree snapshot (including staged, unstaged, and non-ignored untracked files)</span>
+<span class="">  94   * using an isolated temporary GIT_INDEX_FILE without modifying the user's real Git index or working tree.</span>
+<span class="">  95   */</span>
+<span class="">  96  export function captureWorkspaceSnapshot(repoRoot: string): SnapshotCapture {</span>
+<span class="">  97    const scopeNotes: string[] = [</span>
+<span class="">  98      'gitignored files and submodule internals are excluded by default',</span>
+<span class="">  99    ];</span>
+<span class=""> 100  </span>
+<span class=""> 101    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'passbox-idx-'));</span>
+<span class=""> 102    const tempIndex = path.join(tmpDir, `index.${randomUUID()}`);</span>
+<span class=""> 103  </span>
+<span class=""> 104    try {</span>
+<span class=""> 105      const realIndex = resolveRealGitIndexPath(repoRoot);</span>
+<span class=""> 106      if (realIndex &amp;&amp; fs.existsSync(realIndex)) {</span>
+<span class=""> 107        fs.copyFileSync(realIndex, tempIndex);</span>
+<span class=""> 108      }</span>
+<span class=""> 109  </span>
+<span class=""> 110      const headRes = runGitSync(repoRoot, ['rev-parse', '--verify', 'HEAD']);</span>
+<span class=""> 111      const headOid = headRes.status === 0 &amp;&amp; headRes.stdout.trim() ? headRes.stdout.trim() : null;</span>
+<span class=""> 112  </span>
+<span class=""> 113      // Directory status is advisory. A failed or partial query cannot establish</span>
+<span class=""> 114      // that the workspace is clean, but the isolated tree can still be captured.</span>
+<span class=""> 115      let dirtyEntryCount: number | null = null;</span>
+<span class=""> 116      try {</span>
+<span class=""> 117        const status = runGitSync(repoRoot, ['status', '--porcelain=v1', '-uall']);</span>
+<span class=""> 118        if (status.status === 0) {</span>
+<span class=""> 119          dirtyEntryCount = status.stdout.split(/\r?\n/).filter(Boolean).length;</span>
+<span class=""> 120        } else {</span>
+<span class=""> 121          scopeNotes.push(`git status failed (exit ${status.status}), dirty entry count unknown`);</span>
+<span class=""> 122        }</span>
+<span class=""> 123      } catch {</span>
+<span class=""> 124        scopeNotes.push('git status unavailable, dirty entry count unknown');</span>
+<span class=""> 125      }</span>
+<span class=""> 126  </span>
+<span class=""> 127      const addRes = runGitSync(repoRoot, ['add', '-A', '--', '.'], {</span>
+<span class=""> 128        GIT_INDEX_FILE: tempIndex,</span>
+<span class=""> 129      });</span>
+<span class=""> 130      if (addRes.status !== 0) {</span>
+<span class=""> 131        throw new Error(</span>
+<span class=""> 132          `Snapshot git add -A failed (exit ${addRes.status}): ${addRes.stderr.trim()}`</span>
+<span class=""> 133        );</span>
+<span class=""> 134      }</span>
+<span class=""> 135      if (addRes.stderr.trim()) {</span>
+<span class=""> 136        const cleanNote = addRes.stderr</span>
+<span class=""> 137          .trim()</span>
+<span class=""> 138          .split(/\r?\n/)</span>
+<span class=""> 139          .slice(0, 2)</span>
+<span class=""> 140          .join('; ');</span>
+<span class=""> 141        if (cleanNote) scopeNotes.push(`git-add: ${cleanNote}`);</span>
+<span class=""> 142      }</span>
+<span class=""> 143  </span>
+<span class=""> 144      const treeRes = runGitSync(repoRoot, ['write-tree'], {</span>
+<span class=""> 145        GIT_INDEX_FILE: tempIndex,</span>
+<span class=""> 146      });</span>
+<span class=""> 147      if (treeRes.status !== 0 || !treeRes.stdout.trim()) {</span>
+<span class=""> 148        throw new Error(</span>
+<span class=""> 149          `Snapshot git write-tree failed (exit ${treeRes.status}): ${treeRes.stderr.trim()}`</span>
+<span class=""> 150        );</span>
+<span class=""> 151      }</span>
+<span class=""> 152  </span>
+<span class=""> 153      return {</span>
+<span class=""> 154        tree_oid: treeRes.stdout.trim(),</span>
+<span class=""> 155        head_oid: headOid,</span>
+<span class=""> 156        captured_at: new Date().toISOString(),</span>
+<span class=""> 157        dirty_entry_count: dirtyEntryCount,</span>
+<span class=""> 158        scope_notes: scopeNotes,</span>
+<span class=""> 159      };</span>
+<span class=""> 160    } finally {</span>
+<span class=""> 161      try {</span>
+<span class=""> 162        fs.rmSync(tmpDir, { recursive: true, force: true });</span>
+<span class=""> 163      } catch {}</span>
+<span class=""> 164    }</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 12、1 / 14</small></template>
+<template id="s72"><p class="sub">src/session/run-finalizer.ts:352–353 · 两轮可见 2/2 行 · 其中对照轮 0 行</p><pre><span class=""> 352    // 1. Capture post-Codex execution snapshot</span>
+<span class=""> 353    const execSnap = checkpoint?.snapshot ?? snapshotOrFallback(runSnapshot.pre_run_tree_oid);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 23、1 / 25</small></template>
+<template id="s73"><p class="sub">src/session/run-finalizer.ts:432–461 · 两轮可见 29/29 行 · 其中对照轮 0 行</p><pre><span class=""> 432    // A checkpoint also covers an interrupted verification, whose partial writes</span>
+<span class=""> 433    // must be kept separate from Codex changes even when its result is unknown.</span>
+<span class=""> 434    const finalSnap = checkpoint?.finalSnapshot ??</span>
+<span class=""> 435      (shouldVerify || checkpoint ? snapshotOrFallback(execSnap.tree_oid) : execSnap);</span>
+<span class=""> 436    if (!checkpoint &amp;&amp; !evidenceErrors.size &amp;&amp; params.verificationSkipReason !== 'recovery') {</span>
+<span class=""> 437      saveCheckpoint(runPaths.runDir, { ...params, executionStatus: effectiveExecutionStatus },</span>
+<span class=""> 438        execSnap, verifyOutcome, finalSnap);</span>
+<span class=""> 439    }</span>
+<span class=""> 440    const ledgerDiff = diff(taskSnapshot.baseline_snapshot.tree_oid, finalSnap.tree_oid);</span>
+<span class=""> 441    const deltaDiff = taskSnapshot.baseline_snapshot.tree_oid === taskSnapshot.latest_tree_oid</span>
+<span class=""> 442      ? ledgerDiff</span>
+<span class=""> 443      : diff(taskSnapshot.latest_tree_oid, finalSnap.tree_oid);</span>
+<span class=""> 444    const execDeltaDiff =</span>
+<span class=""> 445      execSnap.tree_oid !== finalSnap.tree_oid</span>
+<span class=""> 446        ? diff(taskSnapshot.latest_tree_oid, execSnap.tree_oid)</span>
+<span class=""> 447        : null;</span>
+<span class=""> 448    const driftDiff =</span>
+<span class=""> 449      taskSnapshot.latest_tree_oid !== runSnapshot.pre_run_tree_oid</span>
+<span class=""> 450        ? diff(taskSnapshot.latest_tree_oid, runSnapshot.pre_run_tree_oid)</span>
+<span class=""> 451        : null;</span>
+<span class=""> 452    const verifySideDiff =</span>
+<span class=""> 453      execSnap.tree_oid !== finalSnap.tree_oid</span>
+<span class=""> 454        ? diff(execSnap.tree_oid, finalSnap.tree_oid)</span>
+<span class=""> 455        : null;</span>
+<span class=""> 456  </span>
+<span class=""> 457    // The legacy exec_delta includes changes between runs. Keep that interval</span>
+<span class=""> 458    // intact and expose the actual pre-run -&gt; post-execution interval separately.</span>
+<span class=""> 459    const executionDelta = driftDiff</span>
+<span class=""> 460      ? diff(runSnapshot.pre_run_tree_oid, execSnap.tree_oid)</span>
+<span class=""> 461      : execDeltaDiff ?? deltaDiff;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 10、1 / 18、1 / 23、1 / 25</small></template>
+<template id="s74"><p class="sub">src/session/run-finalizer.ts:566–567 · 两轮可见 0/2 行 · 其中对照轮 0 行</p><pre><span class="absent"> 566          external_drift_files: driftDiff ? driftDiff.files.map((f) =&gt; f.path) : [],</span>
+<span class="absent"> 567          verify_side_effect_files: verifySideDiff ? verifySideDiff.files.map((f) =&gt; f.path) : [],</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>没有匹配位置</small></template>
+<template id="s75"><p class="sub">src/firewall/evidence-firewall.ts:511–521 · 两轮可见 11/11 行 · 其中对照轮 11 行</p><pre><span class=""> 511      const review = published?.review;</span>
+<span class=""> 512      const handoff = published?.handoff ?? matchingRun?.handoff;</span>
+<span class=""> 513      const reportId = published?.recall_ids.report;</span>
+<span class=""> 514      const reviewSummary = review &amp;&amp; {</span>
+<span class=""> 515        verified: false,</span>
+<span class=""> 516        findings_count: review.findings.length,</span>
+<span class=""> 517        coverage_count: review.coverage.length,</span>
+<span class=""> 518        limitations_count: review.limitations.length,</span>
+<span class=""> 519        assessments_count: review.assessments?.length,</span>
+<span class=""> 520        report_recall_id: reportId,</span>
+<span class=""> 521        truncated: Boolean(review.findings.length || review.coverage.length || review.limitations.length || review.assessments?.length),</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 14、2 / 12</small></template>
+<template id="s76"><p class="sub">src/firewall/evidence-firewall.ts:919–942 · 两轮可见 23/23 行 · 其中对照轮 23 行</p><pre><span class=""> 919        execution_status: latestMeta.execution_status,</span>
+<span class=""> 920        exit_code: exitCode,</span>
+<span class=""> 921        exit_reason: exitReason,</span>
+<span class=""> 922        reported_status: latestMeta.reported_status,</span>
+<span class=""> 923        verification_status: latestMeta.verification_status,</span>
+<span class=""> 924        observations,</span>
+<span class=""> 925        artifacts: {</span>
+<span class=""> 926          trust: 'untrusted_artifact_data',</span>
+<span class=""> 927          diff_preview: boundedDiff.text,</span>
+<span class=""> 928          diff_truncated: Boolean(latestMeta.evidence_incomplete) || boundedDiff.truncated || omittedFiles.length &gt; 0,</span>
+<span class=""> 929          diff_lines_shown: boundedDiff.keptLines,</span>
+<span class=""> 930          diff_lines_total: boundedDiff.totalLines,</span>
+<span class=""> 931          omitted_files: omittedFiles.slice(0, 20),</span>
+<span class=""> 932          omitted_files_total: omittedFiles.length,</span>
+<span class=""> 933          verify_commands: verifySummaries,</span>
+<span class=""> 934          ...verificationCounts(verifySummaries.length),</span>
+<span class=""> 935          recall_ids: combinedRecallIds,</span>
+<span class=""> 936        },</span>
+<span class=""> 937        unverified_claims: unverifiedClaims,</span>
+<span class=""> 938      };</span>
+<span class=""> 939  </span>
+<span class=""> 940      // Enforce global hard ceiling (32 KiB wire-serialized default)</span>
+<span class=""> 941      const compactArtifacts = {</span>
+<span class=""> 942        trust: 'untrusted_artifact_data',</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 14、2 / 12</small></template>
+<template id="s77"><p class="sub">src/firewall/evidence-firewall.ts:1087–1095 · 两轮可见 9/9 行 · 其中对照轮 1 行</p><pre><span class="">1087    formatRecallResponse(recallId: string, cursor?: string, limitBytes?: number): string {</span>
+<span class="">1088      const pageBudget = Math.max(</span>
+<span class="">1089        1024,</span>
+<span class="">1090        Math.min(limitBytes ?? DEFAULT_BUDGETS.recallBytes, DEFAULT_BUDGETS.hardMaxBytes)</span>
+<span class="">1091      );</span>
+<span class="">1092      const slice: PaginatedRecallSlice = this.archive.paginateRecall(recallId, cursor, pageBudget);</span>
+<span class="">1093      const page = { trust: 'untrusted_artifact_data', ...slice, target_path_omitted: undefined as boolean | undefined };</span>
+<span class="">1094      const full = JSON.stringify(page);</span>
+<span class="">1095      if (mcpWireSerializedBytes(full) &lt;= pageBudget) return full;</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>1 / 14、1 / 23、1 / 21、2 / 12</small></template>
+<template id="s78"><p class="sub">src/observability/archive-store.ts:594–603 · 两轮可见 4/10 行 · 其中对照轮 1 行</p><pre><span class="absent"> 594        source: 'executor_model_self_report',</span>
+<span class=""> 595        verified: false,</span>
+<span class=""> 596        reported_status: metadataWithoutRecall.reported_status,</span>
+<span class=""> 597        blockers: redactedBlockers,</span>
+<span class=""> 598        counter_evidence: redactedCounterEvidence,</span>
+<span class="absent"> 599        ...(metadataWithoutRecall.review &amp;&amp; { review: metadataWithoutRecall.review }),</span>
+<span class="absent"> 600      };</span>
+<span class="absent"> 601      const reportJsonText = `${JSON.stringify(reportPayload, null, 2)}\n`;</span>
+<span class="absent"> 602      const reportFile = path.join(revDir, 'report.json');</span>
+<span class="absent"> 603      writeAtomicText(reportFile, reportJsonText);</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12、1 / 25、1 / 14</small></template>
+<template id="s79"><p class="sub">ui/review.ts:179–197 · 两轮可见 19/19 行 · 其中对照轮 19 行</p><pre><span class=""> 179    document.getElementById('artifact-title')!.textContent = title;</span>
+<span class=""> 180    source.textContent = label('未受信任的归档数据', 'Untrusted archive data') + ' · ' + id;</span>
+<span class=""> 181    body.textContent = t('loadingTitle');</span>
+<span class=""> 182    footer.textContent = '';</span>
+<span class=""> 183    if (!dialog.open) dialog.showModal();</span>
+<span class=""> 184    try {</span>
+<span class=""> 185      const res = await callTool('passbox_recall', { recall_id: id, limit: 32768, ...(cursor &amp;&amp; { cursor }) });</span>
+<span class=""> 186      if (request !== seq || !dialog.open) return;</span>
+<span class=""> 187      const page = JSON.parse(res.content?.[0]?.text ?? '{}');</span>
+<span class=""> 188      if (res.isError || page.recall_id !== id || typeof page.content !== 'string') throw Error();</span>
+<span class=""> 189      let text: string = page.content;</span>
+<span class=""> 190      if (!cursor &amp;&amp; !page.has_more &amp;&amp; text.startsWith('{')) {</span>
+<span class=""> 191        try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* plain text */ }</span>
+<span class=""> 192      }</span>
+<span class=""> 193      body.innerHTML = text.split('\n').map(line =&gt; `&lt;span class=&quot;${line.startsWith('+') ? 'ins' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : ''}&quot;&gt;${esc(line)}&lt;/span&gt;`).join('\n') || label('无内容', 'Empty');</span>
+<span class=""> 194      body.scrollTop = body.scrollLeft = 0;</span>
+<span class=""> 195      const nav = (at: string, caption: string) =&gt; `&lt;button class=&quot;icon-btn&quot; data-action=&quot;artifact&quot; data-ref=&quot;${esc(id)}&quot; data-title=&quot;${esc(title)}&quot; data-cursor=&quot;${esc(at)}&quot;&gt;${caption}&lt;/button&gt;`;</span>
+<span class=""> 196      const start = Number((cursor || 'offset:0').slice(7));</span>
+<span class=""> 197      footer.innerHTML = (cursor ? nav('', label('首页', 'First')) : '') + `&lt;span&gt;${start}–${start + Number(page.returned_bytes)} / ${Number(page.total_bytes)} B&lt;/span&gt;` +</span></pre><small>高亮的非空行未在审查者的源码回显中匹配到。轨迹位置按「轮次 / JSONL 行号」标注。<br>2 / 12</small></template>
+<script>const d=document.querySelector('dialog');document.getElementById('close').onclick=()=>d.close();document.addEventListener('click',ev=>{const x=ev.target.closest('button');if(!x)return;if(x.dataset.filter){const f=x.dataset.filter;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b===x)));document.querySelectorAll('[data-partial]').forEach(r=>r.hidden=f!=='all'&&r.dataset[f]!=='1')}if(x.dataset.n){document.getElementById('body').replaceChildren(document.getElementById('s'+x.dataset.n).content.cloneNode(true));d.showModal();d.scrollTop=0}});</script></html>

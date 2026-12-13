@@ -1,0 +1,44 @@
+Passbox v0.3.0  /  2026-12-13  /  Windows  /  Node 24.19.0
+Source tree before adding audits/  40ace37003f8e07dfb3a4b0832243b12537fc6fd
+Isolated replay with the repository's fake Codex CLI.
+
+$ npm run typecheck
+exit 0
+
+$ npm test
+ℹ tests 93
+ℹ suites 4
+ℹ pass 93
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44114.1491
+exit 0
+
+$ npm run validate:plugin
+Source manifest passed with the expected AGENTS.md contributor-guide warning.
+Standalone bundle passed strict validation without warnings.
+exit 0
+
+$ node --test audits/v0.3.0/review-checks.mjs
+✔ 正常对照沿用同一线程，独立阶段无上游正文，对照完整交付 (0.7588ms)
+✖ 独立轮新增 B 没有处置记录时，需关注列表中应仍能找到它（人审建议） (0.4641ms)
+✖ 实际返回线程与请求续接线程不同，不应无提示计作完整对照 (0.1032ms)
+✖ 错误编号 S1 不应连同 F1 一起静默丢失（人审建议） (0.892ms)
+✖ 发布被打断时，只有写入修订元数据后才能读到对应的报告 (15.734ms)
+✖ Windows 在移除 owner 标记后中断，下一轮应能拿回空锁目录 (176.8176ms)
+退出前 succeeded 0，恢复 failed null 外部文件 [ 'external.txt' ] 执行差异数 1 不完整标记 false
+✖ 退出与首个快照之间崩溃时，恢复结果应明确标记不完整的差异归因 (1906.9377ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 1
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9856.1692
+exit 1
+
+The six failing checks capture observed behavior on this snapshot.
+Private paths and stack traces omitted. See README.md for the expected and actual results.
